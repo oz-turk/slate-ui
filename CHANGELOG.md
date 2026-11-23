@@ -4,6 +4,8 @@ Notable user-facing changes, newest first. Internal refactors and pure repo main
 
 ## Unreleased
 
+- Fix a file reopening with the Slate window maximized after it was saved while the window was minimized. The window's size before it was minimized is saved now.
+
 ## 0.4.1 - 2026-11-11 (hotfix)
 
 - Fix Rhino 9 closing as soon as a viewport tab was drawn. The Rhino function the viewport tab uses takes different arguments in Rhino 9 than in Rhino 7 and 8; Slate now checks which form the running Rhino has, and falls back to the slower drawing path if it finds neither.

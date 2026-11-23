@@ -1019,14 +1019,33 @@ public partial class SlateWindow : Form
     // an earlier version of this fix tried dropping the bit entirely and
     // re-deriving "was it maximized" purely from these px matching a screen
     // exactly on restore — works only on the same screen it was saved on).
+    //
+    // Minimized is a third case: the window fills no screen, so the working
+    // area would be wrong too. Saving it anyway wrote a full-screen size with
+    // win_maximized=false, and the px-match fallback in ApplyGeometry then
+    // reopened the file maximized. RestoreBounds is what the window returns
+    // to, so that is what gets saved.
     public static Size?  GetCurrentWindowSize()     => _instance != null && !_instance.IsDisposed
-        ? (_instance.WindowState == FormWindowState.Normal ? _instance.Size     : Screen.FromControl(_instance).WorkingArea.Size)
+        ? _instance.WindowState switch
+        {
+            FormWindowState.Normal    => _instance.Size,
+            FormWindowState.Minimized => _instance.RestoreBounds.Size,
+            _                         => Screen.FromControl(_instance).WorkingArea.Size,
+        }
         : (Size?)null;
     public static Point? GetCurrentWindowLocation()  => _instance != null && !_instance.IsDisposed
-        ? (_instance.WindowState == FormWindowState.Normal ? _instance.Location : Screen.FromControl(_instance).WorkingArea.Location)
+        ? _instance.WindowState switch
+        {
+            FormWindowState.Normal    => _instance.Location,
+            FormWindowState.Minimized => _instance.RestoreBounds.Location,
+            _                         => Screen.FromControl(_instance).WorkingArea.Location,
+        }
         : (Point?)null;
     public static bool   GetCurrentWindowMaximized() =>
         _instance != null && !_instance.IsDisposed && _instance.WindowState == FormWindowState.Maximized;
+
+    private static bool IsMinimized =>
+        _instance != null && !_instance.IsDisposed && _instance.WindowState == FormWindowState.Minimized;
 
     // Used by SlatePanel.Write() so a document's saved geometry reflects ITS
     // OWN last-known size/position, not whatever the window currently looks
@@ -1041,12 +1060,17 @@ public partial class SlateWindow : Form
     // reading it here would silently save the size/position from before the
     // user maximized, not the screen-filling px GetCurrentWindowSize/
     // Location compute for that case.
+    //
+    // While the window is minimized the live window says nothing useful, and
+    // the cache still holds what the Resize/Move handlers recorded before it
+    // was minimized (they leave it alone while minimized), so the cache wins
+    // for the active document too.
     public static Size?  GetWindowSize(Grasshopper.Kernel.GH_Document? doc) =>
-        doc != null && doc != HostDocument && _sizeByDoc.TryGetValue(doc, out var s) ? s : GetCurrentWindowSize();
+        doc != null && (doc != HostDocument || IsMinimized) && _sizeByDoc.TryGetValue(doc, out var s) ? s : GetCurrentWindowSize();
     public static Point? GetWindowLocation(Grasshopper.Kernel.GH_Document? doc) =>
-        doc != null && doc != HostDocument && _locationByDoc.TryGetValue(doc, out var p) ? p : GetCurrentWindowLocation();
+        doc != null && (doc != HostDocument || IsMinimized) && _locationByDoc.TryGetValue(doc, out var p) ? p : GetCurrentWindowLocation();
     public static bool   GetWindowMaximized(Grasshopper.Kernel.GH_Document? doc) =>
-        doc != null && doc != HostDocument && _maximizedByDoc.TryGetValue(doc, out var m) ? m : GetCurrentWindowMaximized();
+        doc != null && (doc != HostDocument || IsMinimized) && _maximizedByDoc.TryGetValue(doc, out var m) ? m : GetCurrentWindowMaximized();
 
     public static void SeedDocumentGeometry(Grasshopper.Kernel.GH_Document doc, Size? size, Point? location, bool? maximized)
     {
