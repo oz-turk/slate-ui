@@ -109,6 +109,10 @@ public class SlatePanel : GH_Component
         SlateWindow.SeedDocumentGeometry(document, _savedWinSize, _savedWinLocation, _savedWinMaximized);
         SlateWindow.HostComponent = this;
         SlateWindow.SyncToDocument(document, deferIfRestoring: true);
+        // `document` may be a throwaway copy (clipboard paste, cluster, a
+        // script reading the file) rather than a file on the canvas — checked
+        // one tick later, once a real file would have been registered.
+        SlateWindow.DeferReleaseUnregisteredHost();
         base.AddedToDocument(document);
     }
 

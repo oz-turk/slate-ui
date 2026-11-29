@@ -2448,6 +2448,7 @@ public partial class SlateWindow : Form
         if (_titleHookedDocs.Remove(doc)) doc.FilePathChanged -= OnDocumentFilePathChanged;
         if (HostComponent != null && HostComponent.OnPingDocument() == doc) HostComponent = null;
         if (HostDocument == doc) DeferHide(doc);
+        else                     DeferReleaseUnregisteredHost(); // host may be a throwaway copy of this file — see its comment
         PreviewPinConduit.ClearPins(doc);
     }
 
@@ -2489,6 +2490,50 @@ public partial class SlateWindow : Form
                 HideIfOpen();
                 HostDocument = null;
             }
+        }));
+    }
+
+    // A Slate panel is not only ever deserialized into a file on the canvas.
+    // Grasshopper reads objects into a throwaway GH_Document for a clipboard
+    // paste (GH_DocumentIO.Paste), a cluster, a .gh dragged onto the canvas,
+    // or a script calling GH_DocumentIO itself — and every one of those fires
+    // SlatePanel.AddedToDocument, which makes that throwaway copy the
+    // HostDocument. A copy that is never merged into a real file never reaches
+    // GH_DocumentServer, so DocumentRemoved never fires for it and nothing
+    // ever hands the window back: the controls stay wired to the dead copy,
+    // and closing the real file leaves the window open, because every hide
+    // path (EvictDocument, RemovedFromDocument) only acts when HostDocument is
+    // the document being closed. Confirmed live, 2026-11-29: window still
+    // open on "Slate - unnamed" with no document left in Grasshopper,
+    // HostDocument an unregistered copy of the file that had just been closed.
+    //
+    // AddedToDocument can't tell the two apart on the spot — a file being
+    // opened isn't registered yet either (GH_DocumentServer.AddDocument reads
+    // it first, then adds it, in one call stack). One message-loop tick later
+    // it is, so the check runs deferred: a host that still isn't registered
+    // (nor on the canvas) by then is a throwaway copy, and the window goes
+    // back to whatever the canvas is actually showing. The copy's per-doc
+    // caches are deliberately left alone: if this ever misfires on a real
+    // file mid-open (a modal dialog pumping messages during the read), its
+    // seeded ui_state must still be there when the canvas switches to it.
+    internal static void DeferReleaseUnregisteredHost()
+    {
+        var w = _instance;
+        if (w == null || w.IsDisposed) return;
+        _ = w.Handle; // BeginInvoke needs the handle — see SyncToDocument
+        w.BeginInvoke(new Action(() =>
+        {
+            var host = HostDocument;
+            if (host == null) return;
+            var active = Grasshopper.Instances.ActiveCanvas?.Document;
+            if (host == active || Grasshopper.Instances.DocumentServer.Any(d => d == host)) return;
+
+            DebugLog($"Releasing unregistered host document {host.DisplayName} — back to {active?.DisplayName ?? "nothing"}.");
+            if (HostComponent != null && HostComponent.OnPingDocument() == host) HostComponent = null;
+            HostDocument   = null;
+            _lastActiveDoc = null; // or OnActiveDocumentChanged's de-dupe skips the re-sync below
+            if (active == null) HideIfOpen();
+            else                OnActiveDocumentChanged(active);
         }));
     }
 
