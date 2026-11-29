@@ -159,6 +159,31 @@ public static class SlateEvent
     public static string SortPositionsResult(string tabId, IDictionary<string, float[]> positions) =>
         JsonSerializer.Serialize(new { type = "sort_positions_result", tabId, positions });
 
+    // Strata tab (StrataLink): available = the plugin is installed; status = its own JSON
+    // (Strata.GH.Api.Status), passed through untouched, null for a plain availability probe.
+    public static string StrataStatus(bool available, string? statusJson)
+    {
+        JsonElement? status = null;
+        if (statusJson != null)
+        {
+            try { using var d = JsonDocument.Parse(statusJson); status = d.RootElement.Clone(); } catch { }
+        }
+        return JsonSerializer.Serialize(new { type = "strata_status", available, status });
+    }
+
+    // Strata analysis: supported = the installed Strata can analyse; analysis = its own JSON
+    // (Strata.GH.Api.Analysis), passed through untouched; result = the JSON of an Analyse()
+    // call that just ran, else null.
+    public static string StrataAnalysis(bool supported, string? analysisJson, string? resultJson)
+    {
+        static JsonElement? Parse(string? json)
+        {
+            if (json == null) return null;
+            try { using var d = JsonDocument.Parse(json); return d.RootElement.Clone(); } catch { return null; }
+        }
+        return JsonSerializer.Serialize(new { type = "strata_analysis", supported, analysis = Parse(analysisJson), result = Parse(resultJson) });
+    }
+
     public static string ZoomChanged(double factor) =>
         JsonSerializer.Serialize(new { type = "zoom_changed", factor });
 

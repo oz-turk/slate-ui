@@ -19,13 +19,14 @@
   import ContextMenu  from './ContextMenu.svelte'
   import PaneSettingsPopup from './PaneSettingsPopup.svelte'
   import ViewportHost from './ViewportHost.svelte'
+  import StrataView   from './StrataView.svelte'
   import { suppressDuring } from '../stores/history.js'
   import { PANE_PATTERNS, PANE_PATTERN_DEFAULTS } from './panePatterns.js'
   import { compositeOverOpaque } from './colorUtils.js'
   import { layout, activeWorkspaceId, updatePane, findLeaf, newTabId, splitPane, splitPaneSpanning, newSplitId, setSplitSize, collapsePane, findNeighborPane, moveCrossPaneItem, extractSlidersByIds, orderedItems, posBetween, posAppend, withAppendedPositions, reorderTabTopLevel, removeAllBySourceId, countBySourceId, focusedPreviewIds, workspaces } from '../stores/layout.js'
   import { tabDrag, itemDrag } from '../stores/dragState.js'
   import { computeAlignedSnapTargets, snapRaw } from './splitSnap.js'
-  import { mode, deleteRequest, captureRequest, clearSelectionTick, groupSelectionTick, hoverHint, theme } from '../stores/uiState.js'
+  import { mode, deleteRequest, captureRequest, clearSelectionTick, groupSelectionTick, hoverHint, theme, strataAvailable } from '../stores/uiState.js'
   import { postToCs, postStateSnapshot } from './ipc.js'
   import { showParamIcons } from '../stores/uiState.js'
   import { get } from 'svelte/store'
@@ -221,14 +222,16 @@
 
   // A viewport tab shows the native viewport over its content, so anything
   // captured or dropped into it would sit invisible behind it — refused.
+  // A Strata tab has no rows at all: same refusal.
   let vpHintTimer = null
+  $: specialTab = activeTab?.viewport ? 'Viewport' : activeTab?.strata ? 'Strata' : null
   function refuseViewportTab() {
-    hoverHint.set('Viewport tab: capture or drop into another tab')
+    hoverHint.set(`${specialTab ?? 'This'} tab: capture or drop into another tab`)
     clearTimeout(vpHintTimer)
     vpHintTimer = setTimeout(() => hoverHint.set(null), 1800)
   }
   function requestCapture(groupId) {
-    if (activeTab?.viewport) { refuseViewportTab(); return }
+    if (activeTab?.viewport || activeTab?.strata) { refuseViewportTab(); return }
     postToCs({ type: 'capture', tabId: activeTabId, groupId })
   }
 
@@ -311,8 +314,13 @@
       'sep',
       { label: 'Pane Settings…', action: () => openPaneSettings(clientX, clientY) },
       // SPIKE: turn the active tab into a native Rhino viewport (ViewportHost / SlateViewports.cs)
-      { label: `${activeTab?.viewport ? '✓ ' : '   '}Viewport Tab`, action: () => mutateTabs(ts => ts.map(t => t.id === activeTabId ? { ...t, viewport: !t.viewport } : t)) },
+      { label: `${activeTab?.viewport ? '✓ ' : '   '}Viewport Tab`, action: () => mutateTabs(ts => ts.map(t => t.id === activeTabId ? { ...t, viewport: !t.viewport, strata: false } : t)) },
     ]
+    // Strata tab (StrataView): the active definition's checkpoint history, from the
+    // separate Strata plugin; only offered when it is installed (StrataLink.cs).
+    if ($strataAvailable || activeTab?.strata) {
+      items.push({ label: `${activeTab?.strata ? '✓ ' : '   '}Strata Tab`, action: () => mutateTabs(ts => ts.map(t => t.id === activeTabId ? { ...t, strata: !t.strata, viewport: false } : t)) })
+    }
     // Only offered while it can matter: with several tabs the bar is the
     // navigation, so the setting is ignored (see tabBarHidden). Ticked = shown;
     // same "✓ " idiom as the Graph Mapper type menu (ContextMenu has no checkbox).
@@ -1483,7 +1491,7 @@
     const isItemDrag = $itemDrag && $itemDrag.fromPaneId !== paneId
     if (!isTabDrag && !isItemDrag) return
     // Item over a viewport tab's content: no drop (tab buttons still take it).
-    if (isItemDrag && !isTabDrag && activeTab?.viewport && !headerEl?.contains(e.target)) return
+    if (isItemDrag && !isTabDrag && (activeTab?.viewport || activeTab?.strata) && !headerEl?.contains(e.target)) return
     e.preventDefault()
     if (isItemDrag) itemDragHover = true
     if (!paneEl || !isTabDrag) return
@@ -1540,7 +1548,8 @@
 
   function dropItemOnTab(tabId) {
     if (!$itemDrag || $itemDrag.fromPaneId === paneId) return
-    if (tabs.find(t => t.id === tabId)?.viewport) {
+    const dropTab = tabs.find(t => t.id === tabId)
+    if (dropTab?.viewport || dropTab?.strata) {
       itemDrag.set(null); itemDragHover = false; itemDropTabId = null
       refuseViewportTab()
       return
@@ -1637,6 +1646,8 @@
           on:menu={e => openPaneMenu(e.detail.x, e.detail.y)}
           on:state={e => onViewportState(activeTab.id, e.detail)} />
       {/key}
+    {:else if activeTab?.strata}
+      <StrataView />
     {:else if !activeTab || (activeTab.sliders.length === 0 && activeTab.groups.length === 0)}
       <div class="empty">
         {#if $mode === 'edit'}

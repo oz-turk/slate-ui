@@ -12,7 +12,7 @@
     updatePane, syncControl, removeAllBySourceId, clearAllWorkspaces, resetToDefault, makeLeaf, setActiveWorkspace,
     posAppend, applyWindowEdgeResize, orderedItems, MIN_PANE_SIZE
   } from './stores/layout.js'
-  import { ACCENTS, accent, iconCatalog, mode, pinned, theme, deleteRequest, captureRequest, settingsOpen, clearSelectionTick, groupSelectionTick, hoverHint, draggingControl, altHeld, ctrlHeld, fullscreenTreeId, paramViewerItemsCache, allowMultipleCaptures, showParamIcons, iconKeys, iconImages, docStatus, saveFlash } from './stores/uiState.js'
+  import { ACCENTS, accent, iconCatalog, mode, pinned, theme, deleteRequest, captureRequest, settingsOpen, clearSelectionTick, groupSelectionTick, hoverHint, draggingControl, altHeld, ctrlHeld, fullscreenTreeId, paramViewerItemsCache, allowMultipleCaptures, showParamIcons, iconKeys, iconImages, docStatus, saveFlash, strataAvailable, strataStatus, strataAnalysis } from './stores/uiState.js'
   import { undo, suppressDuring, asResizeChange, asSyncChange } from './stores/history.js'
   import { postToCs, postStateSnapshot, saveDocument } from './lib/ipc.js'
   import { scenes, activeSceneId } from './stores/sceneStore.js'
@@ -65,6 +65,7 @@
       } catch {}
     })
     postToCs({ type: 'ui_ready' })
+    postToCs({ type: 'strata_probe' })
     // A document with no saved layout never gets restore_state: don't wait for it.
     setTimeout(hideSplash, 1500)
     // A document with its own saved ui_state gets this from the restore_state
@@ -766,6 +767,16 @@
     // never stored, only the resulting `pos` — same field every other
     // reorder already persists.
     if (msg.type === 'icon_catalog_result') iconCatalog.set(msg.items)
+
+    // Strata tab: availability (probe) and, after a request or a checkpoint, the status.
+    if (msg.type === 'strata_analysis') {
+      strataAnalysis.set({ supported: !!msg.supported, analysis: msg.analysis || null, result: msg.result || null })
+      return
+    }
+    if (msg.type === 'strata_status') {
+      strataAvailable.set(!!msg.available)
+      if (msg.status) strataStatus.set(msg.status)
+    }
 
     if (msg.type === 'icons_result') {
       iconKeys.update(k => ({ ...k, ...msg.keys }))

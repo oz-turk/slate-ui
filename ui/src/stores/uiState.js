@@ -55,6 +55,14 @@ export const docStatus = writable({ solveMs: null, savedAt: null, modified: fals
 // 'ok' | 'failed' | null — brief confirmation after a save from Slate.
 export const saveFlash = writable(null)
 
+// Strata tab (StrataLink.cs): strataAvailable = the Strata plugin is installed (the pane
+// menu offers "Strata Tab" only then); strataStatus = its last Status() JSON, or null.
+export const strataAvailable = writable(false)
+export const strataStatus = writable(null)
+// Strata analysis (no git): { supported, analysis: { folder, schema, index, latest } | null,
+// result: the outcome of an Analyse that just ran | null }, or null before the first answer.
+export const strataAnalysis = writable(null)
+
 // { sourceId, widgetId } of the slider the user is dragging right now (kept for
 // a short moment after release). GH pushes each control's value back after every
 // solve (control_value_update); during a drag that echo lags the pointer by a

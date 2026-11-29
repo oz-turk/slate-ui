@@ -3102,6 +3102,44 @@ public partial class SlateWindow : Form
                     Invoke(SaveHostDocument);
                     break;
 
+                // Strata tab (StrataLink): availability probe, status request, and the two
+                // commands, which open Strata's own dialogs / report window. A checkpoint
+                // changes the status, so a fresh one follows it.
+                case "strata_probe":
+                    PostToJs(SlateEvent.StrataStatus(StrataLink.Available, null));
+                    break;
+                case "strata_request":
+                    Invoke(() => PostToJs(SlateEvent.StrataStatus(StrataLink.Available, StrataLink.Status())));
+                    break;
+                case "strata_checkpoint":
+                    Invoke(() =>
+                    {
+                        StrataLink.Checkpoint();
+                        PostToJs(SlateEvent.StrataStatus(StrataLink.Available, StrataLink.Status()));
+                    });
+                    break;
+                case "strata_compare":
+                    Invoke(StrataLink.Compare);
+                    break;
+                // Analysis (no git): read what is saved, run a new one (nothing in the
+                // definition is recomputed or saved), open the separate drawing.
+                case "strata_analysis_request":
+                    Invoke(() => PostToJs(SlateEvent.StrataAnalysis(StrataLink.CanAnalyse, StrataLink.Analysis(), null)));
+                    break;
+                case "strata_analyse":
+                    Invoke(() =>
+                    {
+                        var result = StrataLink.Analyse();
+                        PostToJs(SlateEvent.StrataAnalysis(StrataLink.CanAnalyse, StrataLink.Analysis(), result));
+                    });
+                    break;
+                case "strata_open_drawing":
+                    Invoke(StrataLink.OpenDrawing);
+                    break;
+                case "strata_open_report":
+                    Invoke(StrataLink.OpenReport);
+                    break;
+
                 // A real user change in Slate (ipc.js markDirty: an undo step,
                 // undo, scene list change/apply). state_snapshot alone never
                 // touches IsModified: it also fires on file load, window
