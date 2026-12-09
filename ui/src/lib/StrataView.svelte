@@ -160,10 +160,14 @@
 
   // a solution Strata's solve limit stopped: what was running, and how much it was fed
   $: stopped = act?.stopped || null
+  // the limit just picked here, shown until Strata reports it back
+  let limitS = null
+  $: if (act && limitS === act.limitS) limitS = null
+  function setLimit(e) { limitS = e.detail; postToCs({ type: 'strata_limit', seconds: e.detail }); postToCs({ type: 'strata_activity_request' }) }
   $: perfRows = !act ? [] : [
     ...(stopped ? [{ k: 'badge', kind: 'stopped', n: stopped.name, sub: stopped.detail }] : []),
     ...(act.solves ? [kv('Average', ms(act.avgMs)), kv('Shortest', ms(act.minMs)), kv('Longest', ms(act.maxMs)), kv('Solves this session', num(act.solves))] : []),
-    ...(act.limitS != null ? [kv('Solve limit', act.limitS ? act.limitS + ' s' : 'off'), ...(act.aborts ? [kv('Stopped by the limit', num(act.aborts))] : [])] : [])]
+    ...(act.limitS != null ? [{ k: 'limit', s: limitS ?? act.limitS }, ...(act.aborts ? [kv('Stopped by the limit', num(act.aborts))] : [])] : [])]
   $: sessionRows = !act ? [] : [kv('This session', dur(act.sessionMs)),
     ...(act.todayMs != null ? [kv('Today', dur(act.todayMs)), kv('This week', dur(act.weekMs))] : []),
     kv('Total on this definition', dur(act.workMs)),
@@ -234,7 +238,7 @@
     changes: { head: `${verdict}${history[0] ? ` · since ${history[0].hash}, ${ago(history[0].date)}` : ''}`,
       groups: [{ label: 'Since the last checkpoint', count: chgRows.length, rows: chgRows }], note: '' },
     checkpoints: { head: `${plural(history.length, 'checkpoint')}${history[0] ? '; newest ' + ago(history[0].date) : ''}`,
-      groups: [{ label: 'Newest first', count: history.length, rows: [{ k: 'cphead' }, ...cpRows] }], note: '● logic changed   ○ layout or values only' },
+      groups: [{ label: '', count: history.length, rows: [{ k: 'cphead' }, ...cpRows] }], note: '● logic changed   ○ layout or values only' },
     performance: { head: t ? `${ms(t.sumMs)} of component time${t.slowest[0] ? `; slowest ${t.slowest[0].name} ${ms(t.slowest[0].ms)}` : ''}` : 'No times were read',
       groups: [{ label: 'Slowest components', count: slowRows.length, rows: slowRows },
                ...(clusterRows.length ? [{ label: 'Time per top-level cluster (everything inside)', count: clusterRows.length, rows: clusterRows }] : [])],
@@ -303,7 +307,7 @@
               {#if open[r.id] && !r.direct}
                 <div class="box">
                   <div class="rows">
-                    <StrataRows rows={r.rows} on:pick={pick} />
+                    <StrataRows rows={r.rows} on:pick={pick} on:limit={setLimit} />
                     {#if !r.rows.length}<div class="empty">Nothing to show.</div>{/if}
                   </div>
                   {#if r.act}
@@ -359,7 +363,7 @@
         {/if}
         {#each full.groups as g (g.label)}
           <div class="group">
-            <div class="ghead"><span>{g.label}</span><span class="gcount">{g.count}</span></div>
+            {#if g.label}<div class="ghead"><span>{g.label}</span><span class="gcount">{g.count}</span></div>{/if}
             <StrataRows rows={g.rows} on:pick={pick} />
           </div>
         {/each}
@@ -379,6 +383,7 @@
     --ink: rgba(var(--text-rgb), 0.9);
     --grey: rgba(var(--text-rgb), 0.55);
     --line: rgba(var(--text-rgb), 0.12);
+    --rule: rgba(var(--text-rgb), 0.38);   /* the line under a heading */
     --pane: var(--pane-bg-override, var(--bg));
     --band: var(--grid);   /* the tone of a text panel's body (PanelRow) */
     --neutral: rgba(var(--text-rgb), 0.4);
@@ -444,13 +449,15 @@
   .cpnone { color: var(--grey); font-size: 11px; padding: 3px 8px 3px 22px; }
 
   .back { align-self: flex-start; height: 26px; color: var(--accent-light); font-weight: 600; }
-  .fhead { display: flex; flex-direction: column; gap: 2px; padding: 6px 0 12px; }
-  .ftitle { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--grey); }
+  /* a view's own hierarchy, by size and weight and never by grey: the title is the largest thing on the page,
+     the line under it is the quiet one, a group's name is a zone label, a table's column names are small and bold */
+  .fhead { display: flex; flex-direction: column; gap: 1px; padding: 2px 0 14px; }
+  .ftitle { display: flex; align-items: center; justify-content: space-between; font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; font-size: 17px; font-weight: 600; line-height: 1.25; color: var(--ink); }
   .close { width: 22px; height: 22px; border-radius: 4px; text-align: center; font-size: 12px; color: var(--grey); }
   .close:hover { background: var(--band); color: var(--ink); }
-  .fline { font-weight: 500; }
+  .fline { font-size: 11.5px; color: var(--grey); }
   .group { display: flex; flex-direction: column; padding-bottom: 14px; }
-  .ghead { display: flex; justify-content: space-between; gap: 8px; padding-bottom: 4px; margin-bottom: 2px; border-bottom: 1px solid var(--line); font-size: 11px; font-weight: 600; }
+  .ghead { display: flex; justify-content: space-between; gap: 8px; padding-bottom: 4px; margin-bottom: 2px; border-bottom: 1px solid var(--rule); font-size: 12px; font-weight: 700; }
   .gcount { font-weight: 400; color: var(--grey); }
   .fnote { font-size: 11px; color: var(--grey); }
 </style>

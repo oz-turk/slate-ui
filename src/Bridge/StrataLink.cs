@@ -64,6 +64,13 @@ internal static class StrataLink
     // Solve limit (newer Strata): recompute the definition, this once without the limit.
     public static void SolveOnce() => Call("SolveOnce");
 
+    // Solve limit of the active definition in seconds, 0 = off (newer Strata).
+    public static void SetLimit(int seconds)
+    {
+        try { Api?.GetMethod("SetLimit", new[] { typeof(int) })?.Invoke(null, new object[] { seconds }); }
+        catch { }
+    }
+
     public static void OpenDrawing() => Call("OpenDrawing");
     // The report page of the definition's analyses, in the browser.
     public static void OpenReport() => Call("OpenReport");

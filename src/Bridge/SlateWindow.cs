@@ -3143,6 +3143,12 @@ public partial class SlateWindow : Form
                     Invoke(() => StrataLink.SetTheme(surface, ink));
                     break;
                 }
+                case "strata_limit":
+                {
+                    int limit = root.TryGetProperty("seconds", out var lsEl) && lsEl.TryGetInt32(out var ls) ? ls : 0;
+                    Invoke(() => StrataLink.SetLimit(limit));
+                    break;
+                }
                 case "strata_solve_once":
                     Invoke(() => StrataLink.SolveOnce());
                     break;

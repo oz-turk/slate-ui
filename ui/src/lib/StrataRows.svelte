@@ -32,6 +32,15 @@
         <span class="line">{l.n}{#if l.was != null}<span class="was">{l.was}</span><i>→</i><span class="now">{l.now}</span>{/if}</span>
       {/each}
     </div>
+  {:else if r.k === 'limit'}
+    <div class="kv limit">
+      <span class="n" title="A solution that runs longer is stopped between two components; what was running is named here.">Solve limit</span>
+      <span class="seg">
+        {#each [0, 3, 5, 10, 30, 60].includes(r.s) ? [0, 3, 5, 10, 30, 60] : [0, 3, 5, 10, 30, 60, r.s].sort((a, b) => a - b) as v}
+          <button class:on={v === r.s} on:click={() => dispatch('limit', v)} title={v ? `Stop a solution after ${v} seconds` : 'Never stop a solution'}>{v ? v + ' s' : 'Off'}</button>
+        {/each}
+      </span>
+    </div>
   {:else if r.k === 'text'}
     <div class="text">{r.n}</div>
   {:else if r.k === 'cp'}
@@ -66,7 +75,15 @@
   .v { white-space: nowrap; }
 
   .kv { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 3px 0; }
-  .kv .n { min-width: 0; color: var(--grey); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kv .n { min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* the solve limit: one of a few values, the one in use filled like a pressed button */
+  .kv.limit { align-items: center; }
+  .seg { display: flex; flex: none; border: 1px solid rgba(var(--text-rgb), 0.25); border-radius: 4px; overflow: hidden; }
+  .seg button { padding: 0 7px; height: 20px; font-size: 11px; border-left: 1px solid var(--line); }
+  .seg button:first-child { border-left: 0; }
+  .seg button:hover { background: rgba(var(--text-rgb), 0.06); }
+  .seg button.on { background: var(--ink); color: var(--pane, var(--bg)); font-weight: 600; }
 
   .two { display: flex; flex-direction: column; min-width: 0; }
   .two > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -98,7 +115,8 @@
 
   /* a small table: marker, title (two lines at most) with the kind of change under it, date */
   .cp { display: grid; grid-template-columns: 14px minmax(0, 1fr) minmax(0, 30%) 62px; column-gap: 8px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); }
-  .cp.head { border-top: 0; padding: 2px 0 5px; font-size: 10.5px; font-weight: 600; color: var(--grey); }
+  .cp.head { border-top: 0; padding: 2px 0 5px; font-size: 11px; font-weight: 700; color: var(--ink); }
+  .cp.head + .cp, .tree.head + .tree { border-top-color: var(--rule); }
   .cp .c { font-size: 11px; color: var(--grey); overflow-wrap: anywhere; }
   .cp .mark { align-self: start; justify-self: center; margin-top: 5px; width: 6px; height: 6px; border-radius: 50%; box-sizing: border-box; }
   .cp .mark.dot { background: var(--ink); }
@@ -108,7 +126,7 @@
   .cp .when small { display: block; }
 
   .tree { display: grid; grid-template-columns: minmax(0, 1fr) 78px 26px 50px 46px; column-gap: 6px; align-items: center; min-height: 24px; border-top: 1px solid var(--line); font-size: 11px; }
-  .tree.head { border-top: 0; min-height: 0; padding: 2px 0 4px; font-size: 10.5px; color: var(--grey); }
+  .tree.head { border-top: 0; min-height: 0; padding: 2px 0 4px; font-size: 11px; font-weight: 700; color: var(--ink); }
   .tree > span { text-align: right; white-space: nowrap; }
   .tree > span:first-child { text-align: left; }
   .tn { display: flex; align-items: center; gap: 2px; min-width: 0; }
