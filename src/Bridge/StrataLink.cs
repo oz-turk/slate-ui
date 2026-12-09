@@ -9,6 +9,7 @@ namespace Slate.Bridge;
 // Analysis (no git) came later and is looked up member by member: static string Analyse()
 // (writes an analysis next to the definition, returns a JSON result), static string Analysis()
 // (everything saved for the definition as JSON), static void OpenDrawing() / OpenReport().
+// Activity (time worked, solve figures) came after that: static string Activity().
 internal static class StrataLink
 {
     const int MinVersion = 1;
@@ -48,6 +49,10 @@ internal static class StrataLink
 
     // Everything saved for the active definition ({ folder, schema, index, latest }) or null.
     public static string? Analysis() => Text("Analysis");
+
+    // Time worked on the active definition and its solve figures ({ ok, workMs, sessionMs, ... })
+    // or null (older Strata builds have no such member). Cheap: polled once a second by the tab.
+    public static string? Activity() => Text("Activity");
 
     public static void OpenDrawing() => Call("OpenDrawing");
     // The report page of the definition's analyses, in the browser.

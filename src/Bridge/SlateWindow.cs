@@ -3133,6 +3133,9 @@ public partial class SlateWindow : Form
                         PostToJs(SlateEvent.StrataAnalysis(StrataLink.CanAnalyse, StrataLink.Analysis(), result));
                     });
                     break;
+                case "strata_activity_request":
+                    Invoke(() => PostToJs(SlateEvent.StrataActivity(StrataLink.Activity())));
+                    break;
                 case "strata_open_drawing":
                     Invoke(StrataLink.OpenDrawing);
                     break;

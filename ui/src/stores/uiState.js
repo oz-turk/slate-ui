@@ -62,6 +62,9 @@ export const strataStatus = writable(null)
 // Strata analysis (no git): { supported, analysis: { folder, schema, index, latest } | null,
 // result: the outcome of an Analyse that just ran | null }, or null before the first answer.
 export const strataAnalysis = writable(null)
+// Strata activity: Strata's own JSON ({ ok, workMs, sessionMs, idleLimitS, solves, lastMs,
+// avgMs, minMs, maxMs }), or null when the installed Strata does not count it.
+export const strataActivity = writable(null)
 
 // { sourceId, widgetId } of the slider the user is dragging right now (kept for
 // a short moment after release). GH pushes each control's value back after every

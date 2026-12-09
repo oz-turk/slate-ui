@@ -171,6 +171,18 @@ public static class SlateEvent
         return JsonSerializer.Serialize(new { type = "strata_status", available, status });
     }
 
+    // Strata activity (Strata.GH.Api.Activity): its own JSON passed through untouched, null
+    // when the installed Strata has no such member.
+    public static string StrataActivity(string? activityJson)
+    {
+        JsonElement? activity = null;
+        if (activityJson != null)
+        {
+            try { using var d = JsonDocument.Parse(activityJson); activity = d.RootElement.Clone(); } catch { }
+        }
+        return JsonSerializer.Serialize(new { type = "strata_activity", activity });
+    }
+
     // Strata analysis: supported = the installed Strata can analyse; analysis = its own JSON
     // (Strata.GH.Api.Analysis), passed through untouched; result = the JSON of an Analyse()
     // call that just ran, else null.
