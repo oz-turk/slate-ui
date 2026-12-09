@@ -25,7 +25,16 @@
     const ask = () => postToCs({ type: 'strata_activity_request' })
     ask(); poll = setInterval(ask, 1000)
   })
-  onDestroy(() => clearInterval(poll))
+  onDestroy(() => { clearInterval(poll); clearTimeout(later) })
+  // Strata's `rev` goes up when the definition may have changed (an edit, a solution): the status
+  // (Changes, Checkpoint) is read again once the edits pause, so those rows are live too. The pause is
+  // long on purpose: reading the status takes Strata about half a second on a large definition.
+  let later, seenRev
+  $: rev = $strataActivity?.ok ? $strataActivity.rev : undefined
+  $: if (rev !== seenRev) {
+    if (seenRev !== undefined && rev !== undefined) { clearTimeout(later); later = setTimeout(() => postToCs({ type: 'strata_request' }), 4000) }
+    seenRev = rev
+  }
   $: if ($strataStatus) loading = false
   $: if ($strataAnalysis) busy = false
 
@@ -71,7 +80,17 @@
   $: verdictHead = cap(verdict.split(';')[0].trim())
   $: verdictCats = (verdict.split(';')[1] || '').trim()
   $: changed = !!s?.changed && hasPast
-  $: chgRows = (s?.summary || '').split('\n').slice(1).map(l => l.replace(/^- /, '').trim()).filter(Boolean).map(n => ({ k: 'text', n }))
+  // The summary's lines as rows: a sign (+ new, − removed, ~ changed), the line, its class, and
+  // under it the detail lines with "was → now" split out. An older Strata gives the text only.
+  const wasNow = l => { const m = /^(.*?): (.*) -> (.*)$/.exec(l); return m ? { n: m[1], was: m[2], now: m[3] } : { n: l } }
+  function chgRow(c) {
+    const text = c.class === 'layout' ? c.text.replace(/^layout: /, '') : c.text
+    const sign = /^new\b/.test(text) ? '+' : /^removed\b/.test(text) ? '−' : '~'
+    const m = /^(new|removed|[a-z /]+?): (.*)$/.exec(text)
+    return { k: 'chg', sign, head: m ? m[1] : '', n: m ? m[2] : text, cls: c.class, where: c.where, lines: (c.lines || []).map(wasNow) }
+  }
+  $: chgRows = s?.changes ? s.changes.map(chgRow)
+    : (s?.summary || '').split('\n').slice(1).map(l => l.replace(/^- /, '').trim()).filter(Boolean).map(n => ({ k: 'text', n }))
   // A checkpoint row reads as: did the logic change (filled dot) or only the layout / values
   // (ring), its title, what kind of change, when. The title loses a leading "v0.13: " when the
   // definition's own name already says so; the short id is in the tooltip only.
@@ -92,10 +111,13 @@
     if (!cats) return head
     return head.startsWith('logic unchanged') ? cats + ' only' : cats
   }
-  $: cpRows = history.map(h => ({ k: 'cp', n: cpTitle(h.title, s?.definition), sub: cpResult(h.verdict),
+  $: cpRows = history.map((h, i) => ({ k: 'cp', n: cpTitle(h.title, s?.definition), sub: cpResult(h.verdict),
     mark: (h.verdict || '').startsWith('logic changed') ? 'dot' : (h.verdict || '').startsWith('logic unchanged') ? 'ring' : '',
     when: cpWhen(h.date, history.filter(x => dayOf(x.date) === dayOf(h.date)).length > 1),
-    tip: `${h.title}\n${h.verdict}\n${stamp(h.date)} · ${h.hash}` }))
+    // the work that went into this checkpoint: since the one before it, when both recorded their time
+    work: h.workMs != null && history[i + 1]?.workMs != null ? dur(h.workMs - history[i + 1].workMs) : '',
+    tip: `${h.title}\n${h.verdict}\n${stamp(h.date)} · ${h.hash}${h.workMs != null ? `\n${dur(h.workMs)} worked on the definition up to here` : ''}` }))
+  $: sinceCp = act && history[0]?.workMs != null ? Math.max(0, act.workMs - history[0].workMs) : null
 
   $: t = d?.timing
   $: maxSlow = Math.max(1, ...(t?.slowest || []).map(x => x.ms))
@@ -136,9 +158,17 @@
   $: fileRows = topBySize.slice(0, 3).map(r => kv(r.name || 'no name', kb(r.bytes)))
   $: ext = d?.levels?.[0]?.extent
 
-  $: perfRows = !act || !act.solves ? [] : [kv('Average', ms(act.avgMs)), kv('Shortest', ms(act.minMs)), kv('Longest', ms(act.maxMs)), kv('Solves this session', num(act.solves))]
-  $: sessionRows = !act ? [] : [kv('Total on this definition', dur(act.workMs)), kv('This session', dur(act.sessionMs)),
-    kv('Pauses left out when longer than', act.idleLimitS >= 60 ? Math.round(act.idleLimitS / 60) + ' min' : act.idleLimitS + ' s')]
+  // a solution Strata's solve limit stopped: what was running, and how much it was fed
+  $: stopped = act?.stopped || null
+  $: perfRows = !act ? [] : [
+    ...(stopped ? [{ k: 'badge', kind: 'stopped', n: stopped.name, sub: stopped.detail }] : []),
+    ...(act.solves ? [kv('Average', ms(act.avgMs)), kv('Shortest', ms(act.minMs)), kv('Longest', ms(act.maxMs)), kv('Solves this session', num(act.solves))] : []),
+    ...(act.limitS != null ? [kv('Solve limit', act.limitS ? act.limitS + ' s' : 'off'), ...(act.aborts ? [kv('Stopped by the limit', num(act.aborts))] : [])] : [])]
+  $: sessionRows = !act ? [] : [kv('This session', dur(act.sessionMs)),
+    ...(act.todayMs != null ? [kv('Today', dur(act.todayMs)), kv('This week', dur(act.weekMs))] : []),
+    kv('Total on this definition', dur(act.workMs)),
+    kv('Pauses left out when longer than', act.idleLimitS >= 60 ? Math.round(act.idleLimitS / 60) + ' min' : act.idleLimitS + ' s'),
+    ...(act.countsRhino != null ? [kv('Time in Rhino', act.countsRhino ? 'counted' : 'not counted')] : [])]
 
   // ---- home: the zones and their rows
   const DOT = 'dot', TRI = 'tri'
@@ -146,16 +176,17 @@
     { id: 'changes', label: 'Changes',
       value: !s ? '–' : !hasPast ? 'No checkpoint yet' : verdictHead,
       context: !s || !hasPast ? '' : changed ? verdictCats : history[0] ? 'since ' + ago(history[0].date) : '',
-      mark: changed ? DOT : '', rows: changed ? chgRows.slice(0, 3) : [], view: changed && chgRows.length ? 'changes' : '', waiting: plural(chgRows.length, 'line') },
+      mark: changed ? DOT : '', rows: changed ? chgRows.slice(0, 3) : [], view: changed && chgRows.length ? 'changes' : '', waiting: plural(chgRows.length, 'change') },
     { id: 'checkpoint', label: 'Checkpoint',
       value: !s ? '–' : !hasPast ? 'None' : changed ? 'Not taken' : 'Taken',
       context: history[0] ? 'last ' + ago(history[0].date) : s?.continuesFrom ? 'continues ' + s.continuesFrom : '',
       mark: changed ? DOT : '', pill: s?.modified ? 'unsaved' : '', pillTip: 'The canvas has unsaved changes',
-      rows: cpRows.slice(0, 1), view: history.length ? 'checkpoints' : '', waiting: plural(history.length, 'checkpoint') },
+      rows: [...(sinceCp != null ? [kv('Worked since the last checkpoint', dur(sinceCp))] : []), ...cpRows.slice(0, 1)],
+      view: history.length ? 'checkpoints' : '', waiting: plural(history.length, 'checkpoint') },
     { id: 'perf', label: 'Performance',
-      value: act?.solves ? ms(act.lastMs) : '–',
-      context: !act ? 'not counted by this Strata' : act.solves ? 'average ' + ms(act.avgMs) : 'no solve this session',
-      mark: '', rows: perfRows, view: '' },
+      value: stopped ? `Stopped at ${stopped.limitS} s` : act?.solves ? ms(act.lastMs) : '–',
+      context: !act ? 'not counted by this Strata' : stopped ? 'outputs are incomplete' : act.solves ? 'average ' + ms(act.avgMs) + (act.limitS ? ` · limit ${act.limitS} s` : '') : 'no solve this session',
+      mark: stopped ? TRI : '', rows: perfRows, view: '', act: stopped ? { label: 'Solve once without the limit', type: 'strata_solve_once' } : null },
     { id: 'session', label: 'Session',
       value: act ? dur(act.sessionMs) : '–', context: act ? 'total ' + dur(act.workMs) : 'not counted by this Strata',
       mark: '', rows: sessionRows, view: '' },
@@ -186,8 +217,12 @@
   let view = 'home'
   let width = 0
   $: wide = width >= 760
-  // beside the home there is always a view: the first one that has something to show
-  $: shown = view !== 'home' ? view : !wide ? 'home' : d ? 'performance' : history.length ? 'checkpoints' : 'home'
+  // beside the home a view is open from the start (the first one that has something to show)
+  // until it is closed; opening any view brings the side back
+  let closed = false
+  $: if (view !== 'home') closed = false
+  $: shown = view !== 'home' ? view : !wide || closed ? 'home' : d ? 'performance' : history.length ? 'checkpoints' : 'home'
+  function close() { view = 'home'; closed = true }
   // a view whose data went away (another definition on the canvas) falls back to the home
   $: if (view !== 'home' && !['checkpoints', 'changes'].includes(view) && !d) view = 'home'
   function rowClick(r) {
@@ -271,6 +306,9 @@
                     <StrataRows rows={r.rows} on:pick={pick} />
                     {#if !r.rows.length}<div class="empty">Nothing to show.</div>{/if}
                   </div>
+                  {#if r.act}
+                    <button class="strip" on:click={() => postToCs({ type: r.act.type })}><span>{r.act.label}</span></button>
+                  {/if}
                   {#if r.view}
                     <button class="strip" on:click={() => view = r.view}>
                       <span>Open {TITLES[r.view]}</span>
@@ -289,7 +327,7 @@
             <span class="zwhen">{history.length || ''}</span>
             <button class="btn" on:click={() => postToCs({ type: 'strata_compare' })} disabled={!hasPast}
               title="Full report of the changes since the last checkpoint">Compare</button>
-            <button class="btn" class:primary={changed || !hasPast} on:click={() => postToCs({ type: 'strata_checkpoint' })}
+            <button class="btn" on:click={() => postToCs({ type: 'strata_checkpoint' })}
               title="Save the definition and record what changed (Strata asks for a title)">Checkpoint</button>
           </div>
           {#if history.length}
@@ -311,7 +349,7 @@
       <div class="full">
         {#if !wide}<button class="back" on:click={() => view = 'home'}>‹ Strata</button>{/if}
         <div class="fhead">
-          <span class="ftitle">{TITLES[shown]}</span>
+          <span class="ftitle">{TITLES[shown]}{#if wide}<button class="close" on:click={close} title="Close this view" aria-label="Close">✕</button>{/if}</span>
           <span class="fline">{full.head}</span>
         </div>
         {#if shown === 'map'}<StrataMap bind:this={mapRef} {d} />{/if}
@@ -365,8 +403,6 @@
   button:disabled { opacity: 0.45; cursor: default; }
   .btn { flex: none; height: 22px; padding: 0 9px; border: 1px solid rgba(var(--text-rgb), 0.25); border-radius: 4px; font-size: 11px; }
   .btn:hover:not(:disabled) { background: var(--band); }
-  .btn.primary { background: rgba(var(--accent-rgb), 0.2); border-color: rgba(var(--accent-rgb), 0.5); }
-  .btn.primary:hover:not(:disabled) { background: rgba(var(--accent-rgb), 0.3); }
   .quiet { flex: none; color: var(--grey); padding: 0 4px; }
 
   .title { display: flex; align-items: center; gap: 6px; flex: none; padding: 4px 4px 8px; }
@@ -377,7 +413,7 @@
   .zone.analysis { padding-top: 10px; }
   .zone.checkpoints { border-top: 1px solid var(--line); padding-top: 8px; }
   .zhead { display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 8px 2px 22px; }
-  .zlabel { font-size: 11px; font-weight: 600; }
+  .zlabel { font-size: 12px; font-weight: 700; }
   .zwhen { flex: 1; min-width: 0; font-size: 11px; color: var(--grey); padding-left: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   .row { display: grid; grid-template-columns: 22px 76px minmax(0, 1fr) auto 12px; column-gap: 8px; align-items: baseline; width: 100%; padding: 4px 8px 4px 0; }
@@ -385,7 +421,7 @@
   .mark { align-self: center; justify-self: center; width: 6px; height: 6px; box-sizing: border-box; }
   .mark.dot { border-radius: 50%; background: var(--ink); }
   .mark.tri { width: 11px; height: 10px; background: var(--warn); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-  .label { color: var(--grey); }
+  .label { font-weight: 500; }
   .row.open .label { color: var(--ink); font-weight: 600; }
   .value { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .value.strong { font-weight: 600; }
@@ -409,7 +445,9 @@
 
   .back { align-self: flex-start; height: 26px; color: var(--accent-light); font-weight: 600; }
   .fhead { display: flex; flex-direction: column; gap: 2px; padding: 6px 0 12px; }
-  .ftitle { font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--grey); }
+  .ftitle { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--grey); }
+  .close { width: 22px; height: 22px; border-radius: 4px; text-align: center; font-size: 12px; color: var(--grey); }
+  .close:hover { background: var(--band); color: var(--ink); }
   .fline { font-weight: 500; }
   .group { display: flex; flex-direction: column; padding-bottom: 14px; }
   .ghead { display: flex; justify-content: space-between; gap: 8px; padding-bottom: 4px; margin-bottom: 2px; border-bottom: 1px solid var(--line); font-size: 11px; font-weight: 600; }

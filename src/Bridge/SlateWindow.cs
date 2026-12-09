@@ -3136,6 +3136,16 @@ public partial class SlateWindow : Form
                 case "strata_activity_request":
                     Invoke(() => PostToJs(SlateEvent.StrataActivity(StrataLink.Activity())));
                     break;
+                case "strata_theme":
+                {
+                    string surface = root.TryGetProperty("surface", out var sfEl) ? sfEl.GetString() ?? "" : "";
+                    string ink = root.TryGetProperty("text", out var txEl) ? txEl.GetString() ?? "" : "";
+                    Invoke(() => StrataLink.SetTheme(surface, ink));
+                    break;
+                }
+                case "strata_solve_once":
+                    Invoke(() => StrataLink.SolveOnce());
+                    break;
                 case "strata_open_drawing":
                     Invoke(StrataLink.OpenDrawing);
                     break;

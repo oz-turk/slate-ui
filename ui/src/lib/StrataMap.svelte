@@ -2,6 +2,8 @@
   // The map of an analysis: every level drawn from its saved boxes. Clicking a cluster goes
   // inside, a list row's target is outlined (locate). Layers colour the same boxes by type,
   // time, wires, issues or what changed since the previous analysis.
+  // It is a map, not a copy of the canvas: boxes and wires only, and a name wherever the box is
+  // wide enough on screen to carry one, so names come in as one zooms.
   export let d            // the latest analysis (Strata.Core.Analysis.Analyser)
   const ms = v => v == null ? '–' : v >= 1000 ? (v / 1000).toFixed(2) + ' s' : v >= 10 ? Math.round(v) + ' ms' : v.toFixed(1) + ' ms'
   export function inside(key) { levelKey = key; focus = '' }
@@ -28,6 +30,12 @@
   $: box = view || fitted
   $: levelKey, d, (view = null)
   function scale() { const r = mapEl.getBoundingClientRect(); return Math.max(box[2] / r.width, box[3] / r.height) }
+  // canvas units per screen pixel: labels keep one size on screen and show only where they fit
+  let mapW = 0, mapH = 0
+  $: k = mapW && mapH ? Math.max(box[2] / mapW, box[3] / mapH) : 0
+  const fit = (name, px, per = 5.8) => { const n = Math.floor(px / per); return !name || n < 3 ? '' : name.length <= n ? name : name.slice(0, n - 1) + '…' }
+  $: labels = !k || !level ? [] : level.nodes.map(n => ({ n, t: fit(n.name, n.w / k - 6) })).filter(x => x.t && x.n.h / k >= 11)
+  $: gnames = !k || !level ? [] : level.groups.map(g => ({ g, t: fit(g.name, Math.max(g.w / k, 90), 6.4) })).filter(x => x.t)
   function wheel(e) {
     e.preventDefault()
     const r = mapEl.getBoundingClientRect(), k = scale()
@@ -67,14 +75,15 @@
   // the first changed level that is not the one shown: where a change inside a cluster can be seen
   export function showChanges(key) { levelKey = key; focus = ''; layer = 'changes' }
 
-  const heat = v => v >= 300 ? '#6e3605' : v >= 150 ? '#a85a0b' : v >= 60 ? '#d98a1f' : v >= 8 ? '#edbe6a' : null
+  const heat = v => v >= 300 ? 'var(--h4)' : v >= 150 ? 'var(--h3)' : v >= 60 ? 'var(--h2)' : v >= 8 ? 'var(--h1)' : null
+  const WARN = 'color-mix(in srgb, var(--warn) 45%, transparent)'
   const KIND_FILL = { slider: 0.28, toggle: 0.28, valuelist: 0.28, swatch: 0.28, panel: 0.16, param: 0.4, relay: 0.4,
                       component: 0.6, script: 0.9, cluster: 0 }
   function fill(n) {
     if (layer === 'changes')
       return addedSet.has(n.id) ? CH.added : changedSet.has(n.id) ? CH.changed : movedSet.has(n.id) ? CH.moved : 'rgba(var(--text-rgb), 0.12)'
     if (layer === 'time') return heat(n.ms || 0) || 'rgba(var(--text-rgb), 0.14)'
-    if (layer === 'issues') return n.message === 'error' ? '#d0302a' : n.message ? '#b0126f' : 'rgba(var(--text-rgb), 0.14)'
+    if (layer === 'issues') return n.message === 'error' ? 'var(--err)' : n.message ? WARN : 'rgba(var(--text-rgb), 0.14)'
     if (layer === 'wires') return n.kind === 'relay' ? 'rgba(var(--accent-rgb), 0.9)' : 'rgba(var(--text-rgb), 0.16)'
     return n.kind === 'cluster' ? 'rgba(var(--accent-rgb), 0.25)' : `rgba(var(--text-rgb), ${KIND_FILL[n.kind] ?? 0.4})`
   }
@@ -84,7 +93,7 @@
   }
   function wireColour(w) {
     if (layer !== 'wires') return 'rgba(var(--text-rgb), 0.35)'
-    return w.backward ? '#d0302a' : w.long ? '#2a6fd0' : w.through ? '#d98a1f' : 'rgba(var(--text-rgb), 0.45)'
+    return w.backward ? 'var(--err)' : w.long ? '#2a6fd0' : w.through ? 'var(--h2)' : 'rgba(var(--text-rgb), 0.45)'
   }
   function nodeClick(n) {
     if (dragged) return   // the end of a drag is not a click
@@ -108,7 +117,7 @@
       </div>
       {#if layer === 'wires'}<label class="check"><input type="checkbox" bind:checked={showHidden} /> hidden</label>{/if}
       <span class="grow"></span>
-      <span class="dim">{ext.w} × {ext.h} px · {level?.nodes.length ?? 0} nodes</span>
+      {#if levelKey}<span class="dim">{ext.w} × {ext.h} px · {level?.nodes.length ?? 0} objects</span>{/if}
     </div>
     {#if crumbs.length}
       <div class="crumbs">
@@ -118,6 +127,7 @@
     {/if}
     {#if level}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="frame" bind:clientWidth={mapW} bind:clientHeight={mapH}>
       <svg class="map" class:dragging={dragged && drag} bind:this={mapEl} viewBox={box.join(' ')} preserveAspectRatio="xMidYMid meet"
         on:wheel|nonpassive={wheel} on:pointerdown={down} on:pointermove={move} on:pointerup={up} on:pointerleave={up}
         on:dblclick={() => view = null}>
@@ -145,31 +155,33 @@
           {/each}
         {/if}
         {#if layer === 'wires'}
-          {#each level.crossings as c}<circle cx={c[0]} cy={c[1]} r="6" fill="#d0302a" opacity="0.8" />{/each}
+          {#each level.crossings as c}<circle cx={c[0]} cy={c[1]} r="6" fill="var(--err)" opacity="0.8" />{/each}
         {/if}
-        {#each level.groups as g (g.id)}
-          {#if g.name && g.w > ext.w * 0.06}
-            <text class="gname" x={g.x + 6} y={g.y - 8} font-size={Math.max(ext.w, ext.h) / 70}>{g.name}</text>
-          {/if}
+        {#each labels as l (l.n.id)}
+          <text class="nname" x={l.n.x + l.n.w / 2} y={l.n.y + l.n.h / 2} font-size={10 * k} stroke-width={3 * k}>{l.t}</text>
+        {/each}
+        {#each gnames as l (l.g.id)}
+          <text class="gname" x={l.g.x} y={l.g.y - 4 * k} font-size={11 * k} stroke-width={3 * k}>{l.t}</text>
         {/each}
       </svg>
+      </div>
       <div class="legend">
         {#if layer === 'time'}
-          <i style="background:#6e3605"></i>≥ 300 ms <i style="background:#a85a0b"></i>150 <i style="background:#d98a1f"></i>60 <i style="background:#edbe6a"></i>8
+          <i style="background:var(--h4)"></i>≥ 300 ms <i style="background:var(--h3)"></i>150 <i style="background:var(--h2)"></i>60 <i style="background:var(--h1)"></i>8
           <span class="dim">· a cluster shows everything inside it</span>
         {:else if layer === 'wires'}
-          <i style="background:#d0302a"></i>backward / crossing <i style="background:#2a6fd0"></i>&gt; {ws?.longOver ?? 400} px <i style="background:#d98a1f"></i>through an object
+          <i style="background:var(--err)"></i>backward / crossing <i style="background:#2a6fd0"></i>&gt; {ws?.longOver ?? 400} px <i style="background:var(--h2)"></i>through an object
         {:else if layer === 'changes'}
           <i style="background:{CH.added}"></i>added <i style="background:{CH.changed}"></i>changed <i style="background:{CH.moved}"></i>moved
           <i class="dash"></i>removed / old place
           {#if marks}<span class="dim">· {marks.added.length} · {marks.changed.length} · {marks.moved.length} · {marks.removed.length}</span>{:else}<span class="dim">· nothing changed on this level</span>{/if}
         {:else if layer === 'issues'}
-          <i style="background:#d0302a"></i>error <i style="background:#b0126f"></i>warning <span class="dim">· dashed = disabled</span>
+          <i style="background:var(--err)"></i>error <i style="background:{WARN}"></i>warning <span class="dim">· dashed = disabled</span>
         {:else}
           <span class="dim">darker = components and scripts · outlined = cluster (click to go inside)</span>
         {/if}
       </div>
-      <div class="dim small">Scroll to zoom, drag to move, double-click to fit. Click a cluster to go inside.</div>
+      <div class="dim small">Scroll to zoom (names appear as boxes get wide enough), drag to move, double-click to fit. Click a cluster to go inside.</div>
     {/if}
 </div>
 {/if}
@@ -181,23 +193,23 @@
   .dim { font-size: 11px; color: rgba(var(--text-rgb), 0.5); }
   .small { font-size: 11px; padding: 2px 0; }
   button {
-    font: inherit; font-size: 11px; color: rgba(var(--text-rgb), 0.8);
-    background: rgba(var(--text-rgb), 0.07); border: 1px solid var(--edge-tint); border-radius: 4px;
-    padding: 3px 8px; cursor: pointer;
+    font: inherit; font-size: 11px; color: inherit; height: 22px;
+    background: none; border: 1px solid rgba(var(--text-rgb), 0.25); border-radius: 4px;
+    padding: 0 9px; cursor: pointer;
   }
-  button:hover:not(:disabled) { background: rgba(var(--text-rgb), 0.12); }
+  button:hover:not(:disabled) { background: var(--band); }
   button:disabled { opacity: 0.4; cursor: default; }
   .seg { display: flex; }
   .seg button { border-radius: 0; border-right-width: 0; }
   .seg button:first-child { border-radius: 4px 0 0 4px; }
   .seg button:last-child { border-radius: 0 4px 4px 0; border-right-width: 1px; }
-  .seg button.on { background: rgba(var(--accent-rgb), 0.25); color: rgba(var(--text-rgb), 0.95); }
+  .seg button.on { background: rgba(var(--text-rgb), 0.85); color: var(--pane, var(--bg)); border-color: transparent; }
   .check { font-size: 11px; color: rgba(var(--text-rgb), 0.6); display: flex; align-items: center; gap: 3px; }
   .crumbs { display: flex; align-items: center; gap: 4px; font-size: 11px; color: rgba(var(--text-rgb), 0.4); flex-wrap: wrap; }
-  .crumbs button { padding: 1px 6px; }
+  .crumbs button { height: 20px; padding: 0 6px; }
 
-  .map { width: 100%; max-height: 420px; background: rgba(var(--text-rgb), 0.03); border: 1px solid var(--edge-tint); border-radius: 5px; }
-  .map { cursor: grab; touch-action: none; }
+  .frame { height: min(62vh, 560px); border-radius: 6px; background: var(--band); overflow: hidden; }
+  .map { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
   .map.dragging { cursor: grabbing; }
   .map .group { fill: rgba(var(--text-rgb), 0.05); stroke: rgba(var(--text-rgb), 0.18); vector-effect: non-scaling-stroke; }
   .map .node { cursor: pointer; stroke: none; }
@@ -206,9 +218,10 @@
   .map .node.focus { stroke: rgba(var(--accent-rgb), 1); stroke-width: 3; vector-effect: non-scaling-stroke; }
   .map .ghost { fill: none; stroke: #1d3fae; stroke-dasharray: 5 4; stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: stroke; }
   .map .ghost.moved { stroke: #8faaee; }
-  .map .gname { fill: rgba(var(--text-rgb), 0.6); pointer-events: none; }
+  .map text { pointer-events: none; paint-order: stroke; stroke: var(--band); stroke-linejoin: round; fill: var(--ink); }
+  .map .nname { text-anchor: middle; dominant-baseline: central; }
+  .map .gname { fill: var(--grey); font-weight: 600; }
   .legend { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 10.5px; color: rgba(var(--text-rgb), 0.6); }
   .legend i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; margin-left: 4px; }
   .legend i.dash { background: none; border: 1.5px dashed #1d3fae; box-sizing: border-box; }
-  .map { max-height: none; height: min(62vh, 560px); }
 </style>

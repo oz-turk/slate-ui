@@ -23,6 +23,15 @@
       <span class="kind {r.kind}">{r.kind}</span>
       <span class="two wrap"><span>{r.n}</span>{#if r.sub}<small>{r.sub}</small>{/if}</span>
     </button>
+  {:else if r.k === 'chg'}
+    <div class="chg">
+      <span class="sign">{r.sign}</span>
+      <span class="what">{#if r.where}<b>{r.where}</b>{/if}{#if r.head}<span class="head">{r.head}</span>{/if}{r.n}</span>
+      <span class="cls">{r.cls}</span>
+      {#each r.lines as l}
+        <span class="line">{l.n}{#if l.was != null}<span class="was">{l.was}</span><i>→</i><span class="now">{l.now}</span>{/if}</span>
+      {/each}
+    </div>
   {:else if r.k === 'text'}
     <div class="text">{r.n}</div>
   {:else if r.k === 'cp'}
@@ -30,7 +39,7 @@
       <span class="mark {r.mark}"></span>
       <span class="t">{r.n}</span>
       <span class="c">{r.sub}</span>
-      <span class="when">{r.when}</span>
+      <span class="when">{r.when}{#if r.work}<small title="Time worked between the checkpoint before it and this one">{r.work}</small>{/if}</span>
     </div>
   {:else if r.k === 'cphead'}
     <div class="cp head"><span></span><span>Checkpoint</span><span>Change</span><span class="when">When</span></div>
@@ -71,9 +80,21 @@
   .badge { display: grid; grid-template-columns: 56px minmax(0, 1fr); column-gap: 8px; align-items: start; width: 100%; padding: 4px 0; }
   .kind { justify-self: start; margin-top: 1px; padding: 0 5px; border-radius: 3px; font-size: 10px; font-weight: 600; line-height: 15px; background: var(--line); color: var(--ink); }
   .kind.warning { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
-  .kind.error { background: var(--err); color: var(--pane, var(--bg)); }
+  .kind.error, .kind.stopped { background: var(--err); color: var(--pane, var(--bg)); }
 
   .text { padding: 3px 0; overflow-wrap: anywhere; }
+
+  /* a change: sign, what, its class at the right; the details under it, old value struck out of the way in grey */
+  .chg { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; column-gap: 6px; row-gap: 1px; align-items: baseline; padding: 4px 0; }
+  .chg .sign { font-weight: 700; text-align: center; }
+  .chg .what { overflow-wrap: anywhere; }
+  .chg .what b { font-weight: 600; margin-right: 6px; }
+  .chg .head { color: var(--grey); margin-right: 5px; }
+  .chg .cls { font-size: 10.5px; color: var(--grey); white-space: nowrap; }
+  .chg .line { grid-column: 2 / 4; font-size: 11px; color: var(--grey); overflow-wrap: anywhere; }
+  .chg .line .was { margin-left: 8px; }
+  .chg .line i { font-style: normal; padding: 0 5px; }
+  .chg .line .now { color: var(--ink); font-weight: 600; }
 
   /* a small table: marker, title (two lines at most) with the kind of change under it, date */
   .cp { display: grid; grid-template-columns: 14px minmax(0, 1fr) minmax(0, 30%) 62px; column-gap: 8px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); }
@@ -84,6 +105,7 @@
   .cp .mark.ring { border: 1.5px solid var(--grey); }
   .cp .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; line-height: 1.35; }
   .cp .when { font-size: 11px; color: var(--grey); white-space: nowrap; text-align: right; }
+  .cp .when small { display: block; }
 
   .tree { display: grid; grid-template-columns: minmax(0, 1fr) 78px 26px 50px 46px; column-gap: 6px; align-items: center; min-height: 24px; border-top: 1px solid var(--line); font-size: 11px; }
   .tree.head { border-top: 0; min-height: 0; padding: 2px 0 4px; font-size: 10.5px; color: var(--grey); }

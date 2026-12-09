@@ -54,6 +54,16 @@ internal static class StrataLink
     // or null (older Strata builds have no such member). Cheap: polled once a second by the tab.
     public static string? Activity() => Text("Activity");
 
+    // Strata's panel on the canvas takes Slate's colours (newer Strata): "#rrggbb" surface and text.
+    public static void SetTheme(string surface, string text)
+    {
+        try { Api?.GetMethod("SetTheme", new[] { typeof(string), typeof(string) })?.Invoke(null, new object[] { surface, text }); }
+        catch { }
+    }
+
+    // Solve limit (newer Strata): recompute the definition, this once without the limit.
+    public static void SolveOnce() => Call("SolveOnce");
+
     public static void OpenDrawing() => Call("OpenDrawing");
     // The report page of the definition's analyses, in the browser.
     public static void OpenReport() => Call("OpenReport");

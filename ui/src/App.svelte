@@ -1,5 +1,5 @@
 <script>
-  import { onMount }    from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { get }        from 'svelte/store'
   import PaneLayout     from './lib/PaneLayout.svelte'
   import EditToolbar    from './lib/EditToolbar.svelte'
@@ -42,6 +42,13 @@
   // The window icon (drawn in C#) takes the accent too; re-sent on theme change
   // since each accent has a separate dark/light colour.
   $: postToCs({ type: 'accent_changed', color: (ACCENTS.find(a => a.id === $accent) ?? ACCENTS[0])[$theme === 'light' ? 'light' : 'dark'] })
+
+  // Strata's panel on the canvas wears Slate's theme: its raised surface and text colour,
+  // sent whenever the theme changes (read from the stylesheet, so they cannot drift apart).
+  $: if ($strataAvailable && $theme) tick().then(() => {
+    const css = getComputedStyle(document.documentElement)
+    postToCs({ type: 'strata_theme', surface: css.getPropertyValue('--panel-bg').trim(), text: css.getPropertyValue('--text').trim() })
+  })
 
   // Startup splash (index.html): faded out once the UI is ready — after the
   // saved layout is restored (restore_state), or the fallback below.
