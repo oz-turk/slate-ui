@@ -8,8 +8,10 @@ public static class SlateEvent
         JsonSerializer.Serialize(new { type = "slider_added", tabId, id, name, min, max, value, decimalPlaces, groupId });
 
     // A captured GH group: sent before its members, which then carry id as their groupId.
-    public static string GroupAdded(string tabId, string id, string name, string? color, string? groupId = null) =>
-        JsonSerializer.Serialize(new { type = "group_added", tabId, id, name, color, groupId });
+    // sourceId is the GH group's InstanceGuid, so JS can reuse a Slate group
+    // already made from the same GH group instead of opening a second one.
+    public static string GroupAdded(string tabId, string id, string name, string? color, string? groupId, string sourceId) =>
+        JsonSerializer.Serialize(new { type = "group_added", tabId, id, name, color, groupId, sourceId });
 
     public static string ToggleAdded(string tabId, string id, string name, bool value, string? groupId = null) =>
         JsonSerializer.Serialize(new { type = "toggle_added", tabId, id, name, value = value ? 1 : 0, groupId });

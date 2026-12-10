@@ -3337,7 +3337,7 @@ public partial class SlateWindow : Form
                 if (!members.Any(m => IsCapturable(doc, m, new HashSet<Guid> { g.InstanceGuid }))) continue;
                 string slateId = "g_" + Guid.NewGuid().ToString("N");
                 string name = string.IsNullOrWhiteSpace(g.NickName) ? "Group" : g.NickName;
-                PostToJs(SlateEvent.GroupAdded(tabId, slateId, name, GroupColourCss(g), groupId));
+                PostToJs(SlateEvent.GroupAdded(tabId, slateId, name, GroupColourCss(g), groupId, g.InstanceGuid.ToString()));
                 Bump(counts, "group(s)");
                 CaptureObjects(doc, tabId, slateId, members, counts, visited);
             }

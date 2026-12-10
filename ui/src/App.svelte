@@ -172,10 +172,9 @@
   // messages (see handleMessage) — a fallback for when Rhino's own command
   // line has silently stolen keyboard focus from the WebView2, which stops
   // the DOM keydown from ever firing (a general Rhino/Eto focus-routing issue
-  // seen elsewhere in Rhino too, not specific to this plugin). Both triggering
-  // the same already-selected GH objects is harmless — capture/delete are
-  // idempotent per id (see addCapturedControl's allSliderIds() guard and
-  // removeSlider's plain array filter).
+  // seen elsewhere in Rhino too, not specific to this plugin). A press only
+  // ever runs from one of the two: handleMessage drops the host's copy while
+  // this page has focus (see the hostHotkey check there).
   function triggerDelete() {
     // Guards against the poll-triggered path too, not just the DOM keydown
     // below — typing "x" into one of Slate's own rename boxes shouldn't
@@ -310,7 +309,9 @@
       }
 
       if (e.key === 'x') { triggerDelete(); return }
-      if (e.key === 'c') { triggerCapture(); return }
+      // !e.repeat: a held key must stay one capture (with allowMultipleCaptures
+      // on, auto-repeat would add a widget per repeat).
+      if (e.key === 'c') { if (!e.repeat) triggerCapture(); return }
       if (e.key === 'g') { groupSelectionTick.update(n => n + 1); return }
     }
     window.addEventListener('keydown', onKeydown)
@@ -394,7 +395,7 @@
     const withId = { ...control, id: crypto.randomUUID(), sourceId: msg.id }
     const target = findCaptureTarget(msg)
     if (!target) return
-    const groupId = msg.groupId ?? null
+    const groupId = resolveCapturedGroupId(msg.groupId)
     updatePane(target.paneId, p => ({
       tabs: p.tabs.map(t => t.id !== target.tabId ? t : groupId
         ? { ...t, groups: addSliderToGroupInTree(t.groups, groupId, withId) }
@@ -406,16 +407,44 @@
   // A captured GH group (C# group_added, sent before its members): an empty
   // Slate group at the tab's top level or inside msg.groupId (nested GH
   // groups); the members that follow carry msg.id as their groupId.
+  //
+  // Same once-per-GH-object rule as addCapturedControl: if the target tab
+  // already has a Slate group made from this GH group (msg.sourceId), no new
+  // group is opened; msg.id is aliased to the existing one so the members
+  // that follow land there (anything removed from it since comes back, the
+  // rest is skipped by addCapturedControl's own guard). This also makes the
+  // 'c' hotkey's double fire (DOM keydown + C# capture_hotkey) harmless for
+  // groups, which used to leave an empty second group behind.
+  const capturedGroupAlias = new Map()
+  function resolveCapturedGroupId(groupId) {
+    return groupId ? (capturedGroupAlias.get(groupId) ?? groupId) : null
+  }
+  function findGroupBySource(groups, sourceId) {
+    for (const g of groups ?? []) {
+      if (g.sourceId === sourceId) return g
+      const inner = findGroupBySource(g.groups, sourceId)
+      if (inner) return inner
+    }
+    return null
+  }
   function addCapturedGroup(msg) {
     const target = findCaptureTarget(msg)
     if (!target) return
+    const parentId = resolveCapturedGroupId(msg.groupId)
+    if (msg.sourceId && !get(allowMultipleCaptures)) {
+      const tab = allLeaves(get(layout)).find(l => l.paneId === target.paneId)
+                    ?.tabs.find(t => t.id === target.tabId)
+      const existing = findGroupBySource(tab?.groups, msg.sourceId)
+      if (existing) { capturedGroupAlias.set(msg.id, existing.id); return }
+    }
     const group = { id: msg.id, label: msg.name, collapsed: false, previewShow: true, sliders: [], groups: [],
+                    ...(msg.sourceId ? { sourceId: msg.sourceId } : {}),
                     ...(msg.color ? { color: msg.color } : {}) }
-    const nest = groups => groups.map(g => g.id === msg.groupId
+    const nest = groups => groups.map(g => g.id === parentId
       ? { ...g, groups: [...(g.groups ?? []), { ...group, pos: posAppend(g) }] }
       : { ...g, groups: nest(g.groups ?? []) })
     updatePane(target.paneId, p => ({
-      tabs: p.tabs.map(t => t.id !== target.tabId ? t : msg.groupId
+      tabs: p.tabs.map(t => t.id !== target.tabId ? t : parentId
         ? { ...t, groups: nest(t.groups) }
         : { ...t, groups: [...t.groups, { ...group, pos: posAppend(t) }] })
     }))
@@ -554,13 +583,25 @@
 
     // Same GetAsyncKeyState poll, watching 'c'/'x' instead of Alt — see
     // triggerCapture/triggerDelete above and the poll timer in SlateWindow.cs.
+    //
+    // One source per key press, picked by where the keyboard input actually
+    // goes: while this page has focus the DOM keydown above handles the key
+    // (no poll delay, and a press during a long solve stays queued), so the
+    // host's copy of the same press is dropped here. Only when focus is
+    // elsewhere (Rhino's command line) does the poll act. Acting on both used
+    // to run every hotkey twice: an empty second group on capture, a second
+    // widget with allowMultipleCaptures on, a possible second row on delete.
+    const hostHotkey = msg.type === 'capture_hotkey' || msg.type === 'delete_hotkey' || msg.type === 'group_hotkey'
+    if (hostHotkey && document.hasFocus()) return
     if (msg.type === 'capture_hotkey') triggerCapture()
     if (msg.type === 'delete_hotkey')  triggerDelete()
     // Same poll again for 'g' — no mouse-position resolution needed (it acts
     // on whatever's already selected, not whatever's under the cursor), but
     // still needs the ground-truth fallback since GH's canvas has its own
     // native "Group" command on the same key that a stolen keydown would hit.
-    if (msg.type === 'group_hotkey') groupSelectionTick.update(n => n + 1)
+    // Same edit-mode / text-field guards the DOM keydown path has.
+    if (msg.type === 'group_hotkey' && get(mode) === 'edit' && !isTextEditable(document.activeElement))
+      groupSelectionTick.update(n => n + 1)
 
     if (msg.type === 'automation_scene') runSceneAction(msg.action, msg.target)
 
