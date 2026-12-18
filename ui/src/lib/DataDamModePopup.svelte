@@ -5,6 +5,7 @@
 
   export let x = 0
   export let y = 0
+  export let w = 140   // the row's mode box, when wider
   export let mode = 'never'          // 'always' | 'never' | 'delay'
   export let delaySeconds = 0
   export let gateMode = 'once'       // 'once' | 'always' — see "Gate Options" below
@@ -40,18 +41,19 @@
   }
 </script>
 
-<div class="popup" use:clickOutside={{ onClose: () => dispatch('close') }} style="left: {x}px; top: {y}px" use:fitViewport={{ x, y }}>
-  <button class="item edge" class:active={mode === 'always'} on:click={pickAlways}>Always</button>
+<div class="popup" use:clickOutside={{ onClose: () => dispatch('close') }} style="left: {x}px; top: {y}px; width: {w}px" use:fitViewport={{ x, y }}>
+  <!-- The two fixed modes first, then the delays. (The native menu lists
+       Never after the delays.) -->
+  <button class="item" class:active={mode === 'always'} on:click={pickAlways}>Always</button>
+  <button class="item" class:active={mode === 'never'} on:click={pickNever}>Never</button>
 
-  <div class="list">
+  <div class="list delays">
     {#each PRESETS as seconds (seconds)}
       <button class="item" class:active={mode === 'delay' && delaySeconds === seconds} on:click={() => pickDelay(seconds)}>
         {formatSeconds(seconds)}
       </button>
     {/each}
   </div>
-
-  <button class="item edge" class:active={mode === 'never'} on:click={pickNever}>Never</button>
 
   <div class="section-label">Gate Options</div>
   <div class="list">
@@ -61,50 +63,61 @@
 </div>
 
 <style>
+  /* Same panel and rows as Dropdown.svelte, so every list in Slate reads alike. */
   .popup {
     position: fixed;
-    width: 140px;
     background: var(--panel-bg);
-    border: 1px solid var(--grid);
-    border-radius: 6px;
-    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 3px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
     z-index: 1000;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    box-sizing: border-box;
   }
 
   .list {
     display: flex;
     flex-direction: column;
-    gap: 1px;
-    border-top: 1px solid var(--edge-tint);
-    border-bottom: 1px solid var(--edge-tint);
-    padding: 4px 0;
+  }
+  /* Two rules in the whole panel: one over the delays, one inside the
+     "Gate Options" heading. */
+  .list.delays {
+    margin-top: 3px;
+    padding-top: 3px;
+    border-top: 1px solid rgba(var(--text-rgb), 0.1);
   }
 
   .item {
+    flex-shrink: 0;
+    height: 22px;
     text-align: left;
-    padding: 5px 8px;
+    padding: 0 7px;
     border: none;
-    border-radius: 4px;
+    border-radius: 3px;
     background: transparent;
-    color: rgba(var(--text-rgb), 0.75);
+    color: rgba(var(--text-rgb), 0.82);
     font-size: 11px;
     font-family: inherit;
+    white-space: nowrap;
     cursor: pointer;
   }
-  .item:hover  { background: var(--grid); color: var(--text); }
-  .item.active { background: rgba(var(--accent-rgb), 0.25); color: var(--text); }
-  .item.edge   { font-weight: 600; }
+  .item:hover  { background: rgba(var(--text-rgb), 0.08); color: var(--text); }
+  /* Selected: fill and weight, so it reads whatever the accent colour. */
+  .item.active, .item.active:hover { background: rgba(var(--accent-rgb), 0.22); color: var(--text); font-weight: 600; }
 
+  /* Heading and divider in one line: "GATE OPTIONS ———". */
   .section-label {
-    padding: 2px 8px 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 0 3px 7px;
     font-size: 9px;
     font-weight: 600;
     letter-spacing: 0.04em;
     text-transform: uppercase;
     color: rgba(var(--text-rgb), 0.4);
   }
+  .section-label::after { content: ''; flex: 1; height: 1px; background: rgba(var(--text-rgb), 0.1); }
 </style>

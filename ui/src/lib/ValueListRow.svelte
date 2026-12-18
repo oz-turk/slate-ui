@@ -3,6 +3,7 @@
   import SceneDot from './SceneDot.svelte'
   import { afterUpdate } from 'svelte'
   import { createEventDispatcher } from 'svelte'
+  import Dropdown from './Dropdown.svelte'
   import { hoverHint } from '../stores/uiState.js'
   import { dragTranslateYFor, rowDragOver, rowDragLeave, rowDrop } from './rowDrag.js'
   import { resizeHint, measureResizeBounds, computeResizeHeight } from './resizeHandle.js'
@@ -123,10 +124,6 @@
     if (v !== null) dragTranslateY = v
   }
 
-  function onSelect(e) {
-    dispatch('change', +e.target.value)
-  }
-
   function onCycle(delta) {
     if (!options.length) return
     const current = typeof slider.value === 'number' ? slider.value : -1
@@ -233,11 +230,12 @@
         </button>
       </div>
     {:else if !slider.multiSelect}
-      <select class="picker" value={slider.value} on:click|stopPropagation on:change={onSelect}>
-        {#each options as opt, i}
-          <option value={i}>{opt}</option>
-        {/each}
-      </select>
+      <!-- svelte-ignore a11y-no-static-element-interactions -->
+      <!-- svelte-ignore a11y-click-events-have-key-events -->
+      <div class="picker-host" on:click|stopPropagation>
+        <Dropdown items={options.map((label, value) => ({ value, label }))} value={slider.value} showIndex
+            on:change={e => dispatch('change', e.detail)} />
+      </div>
     {/if}
 
     {#if mode === 'edit'}
@@ -381,6 +379,7 @@
 
   .spacer { flex: 1; }
 
+  .picker-host { width: 140px; flex-shrink: 0; }
   .picker {
     width: 140px;
     height: 24px;
@@ -407,10 +406,6 @@
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='6' viewBox='0 0 8 6'%3E%3Cpath d='M0 0L4 6L8 0Z' fill='%232a2724' fill-opacity='0.5'/%3E%3C/svg%3E");
   }
   .picker:hover, .picker:focus { border-color: var(--border); outline: none; }
-  .picker option {
-    background: var(--panel-bg);
-    color: var(--text);
-  }
 
   /* Cycle mode shares the DropDown picker's footprint but is a prev/value/next
      trio (click an arrow, or scroll anywhere on it) rather than a menu —

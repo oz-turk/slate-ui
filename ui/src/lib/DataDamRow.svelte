@@ -27,11 +27,9 @@
     const rect = e.currentTarget.getBoundingClientRect()
     // Taller than TriggerIntervalPopup's own estimate — this popup also
     // carries the "Gate Options" section (header + 2 items) below Never.
-    const w = 140, h = 280
-    popup = {
-      x: Math.min(rect.left, window.innerWidth  - w - 8),
-      y: Math.min(rect.bottom + 4, window.innerHeight - h - 8),
-    }
+    // Opens under the box at the box's width, like Dropdown.svelte;
+    // fitViewport keeps it inside the window.
+    popup = { x: rect.left, y: rect.bottom + 3, w: Math.max(rect.width, 150) }
   }
   function onPopupChange(e) {
     if (e.detail.kind === 'gateMode') {
@@ -98,8 +96,9 @@
        button below lines up with the slider track's own start position. -->
   <span class="gutter"></span>
 
-  <button class="mode" on:click|stopPropagation={openPopup} title="Mode / Delay">
-    {slider.delayLabel ?? 'Never'}
+  <button class="mode" class:open={popup} on:click|stopPropagation={openPopup} title="Mode / Delay">
+    <span class="val">{slider.delayLabel ?? 'Never'}</span>
+    <svg class="chev" viewBox="0 0 8 8"><path d="M1 2.5 4 5.5 7 2.5" /></svg>
   </button>
 
   <div class="icon-cluster">
@@ -152,7 +151,7 @@
 </div>
 
 {#if popup}
-  <DataDamModePopup x={popup.x} y={popup.y} mode={slider.mode ?? 'never'} delaySeconds={slider.delaySeconds ?? 0} gateMode={slider.gateMode ?? 'once'}
+  <DataDamModePopup x={popup.x} y={popup.y} w={popup.w} mode={slider.mode ?? 'never'} delaySeconds={slider.delaySeconds ?? 0} gateMode={slider.gateMode ?? 'once'}
       on:change={onPopupChange}
       on:close={() => popup = null}
   />
@@ -224,20 +223,27 @@
   .mode {
     height: 22px;
     margin-right: 8px;
-    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 0 8px;
     border-radius: 4px;
     border: 1px solid var(--grid);
     background: var(--grid);
-    color: rgba(var(--text-rgb), 0.65);
+    color: rgba(var(--text-rgb), 0.85);
     font-size: 10px;
     font-family: inherit;
     text-align: left;
     cursor: pointer;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    transition: border-color 0.15s;
   }
+  .mode .val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mode .chev { width: 8px; height: 8px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.6;
+                stroke-linecap: round; stroke-linejoin: round; opacity: 0.55; transition: transform 0.14s; }
+  .mode.open .chev { transform: rotate(180deg); }
   .mode:hover { color: var(--text); border-color: var(--border); }
+  .mode.open, .mode.open:hover { border-color: var(--accent); }
 
   .icon-cluster {
     display: flex;
