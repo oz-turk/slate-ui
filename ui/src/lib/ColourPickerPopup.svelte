@@ -1,7 +1,7 @@
 <script>
   import { createEventDispatcher } from 'svelte'
   import { hex8ToRgba, rgbaToHex8, rgbToHsl, hslToRgb } from './colorUtils.js'
-  import { clickOutside } from './actions.js'
+  import { clickOutside, fitViewport } from './actions.js'
   import EditableValue from './EditableValue.svelte'
   const dispatch = createEventDispatcher()
 
@@ -107,7 +107,7 @@
      selection, etc.) — see TextSettingsPopup's own note on this. clickOutside
      listens on window in the capture phase (actions.js), so stopping the
      bubble phase here doesn't affect it. -->
-<div class="popup" on:click|stopPropagation use:clickOutside={{ onClose: () => dispatch('close') }} style="left: {x}px; top: {y}px">
+<div class="popup" on:click|stopPropagation use:clickOutside={{ onClose: () => dispatch('close') }} style="left: {x}px; top: {y}px" use:fitViewport={{ x, y }}>
   <div class="tabs">
     <button class="tab" class:active={tab === 'hsla'} on:click={() => tab = 'hsla'}>HSLA</button>
     <button class="tab" class:active={tab === 'rgba'} on:click={() => tab = 'rgba'}>RGBA</button>

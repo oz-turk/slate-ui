@@ -1,6 +1,6 @@
 <script>
   import { createEventDispatcher } from 'svelte'
-  import { clickOutside } from './actions.js'
+  import { clickOutside, fitViewport } from './actions.js'
   const dispatch = createEventDispatcher()
 
   export let x = 0
@@ -40,7 +40,7 @@
   }
 </script>
 
-<div class="popup" use:clickOutside={{ onClose: () => dispatch('close') }} style="left: {x}px; top: {y}px">
+<div class="popup" use:clickOutside={{ onClose: () => dispatch('close') }} style="left: {x}px; top: {y}px" use:fitViewport={{ x, y }}>
   <button class="item edge" class:active={mode === 'always'} on:click={pickAlways}>Always</button>
 
   <div class="list">

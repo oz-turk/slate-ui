@@ -5,7 +5,7 @@
   // itself is still typed inline in the row (this popup never touches it),
   // so there's no duplicate editor to keep in sync.
   import { createEventDispatcher } from 'svelte'
-  import { clickOutside } from './actions.js'
+  import { clickOutside, fitViewport } from './actions.js'
   import EditableValue from './EditableValue.svelte'
   import ColourPickerPopup from './ColourPickerPopup.svelte'
   import BgPalette from './BgPalette.svelte'
@@ -90,7 +90,7 @@
      selection on every interaction. clickOutside listens on window in the
      capture phase (see actions.js), which already fires before this, so
      stopping the bubble phase here doesn't affect it. -->
-<div class="popup" on:click|stopPropagation use:clickOutside={{ onClose: () => dispatch('close') }} style="left: {x}px; top: {y}px">
+<div class="popup" on:click|stopPropagation use:clickOutside={{ onClose: () => dispatch('close') }} style="left: {x}px; top: {y}px" use:fitViewport={{ x, y }}>
   {#if showBg}
     <div class="section-label">Background</div>
     <BgPalette value={bgColor}

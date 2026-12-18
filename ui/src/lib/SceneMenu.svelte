@@ -2,7 +2,7 @@
   import { scenes, activeSceneId, sceneModified, applyingSceneId } from '../stores/sceneStore.js'
   import { saveScene, overwriteScene, renameScene, deleteScene, applyScene } from '../stores/scenes.js'
   import { hoverHint, showSceneChanges } from '../stores/uiState.js'
-  import { clickOutside } from './actions.js'
+  import { clickOutside, fitViewport } from './actions.js'
   import Switch from './Switch.svelte'
 
   let open = false
@@ -69,7 +69,7 @@
     </button>
 
     {#if open}
-      <div class="popup" style="top: {popupTop}px; right: {popupRight}px">
+      <div class="popup" style="top: {popupTop}px; right: {popupRight}px" use:fitViewport={{ popupTop, popupRight }}>
         {#each $scenes as s (s.id)}
           <div class="item" class:current={s.id === $activeSceneId}>
             {#if editingId === s.id}

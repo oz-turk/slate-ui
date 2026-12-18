@@ -1,6 +1,6 @@
 <script>
   import { createEventDispatcher } from 'svelte'
-  import { clickOutside } from './actions.js'
+  import { clickOutside, fitViewport } from './actions.js'
   const dispatch = createEventDispatcher()
 
   export let x     = 0
@@ -24,7 +24,7 @@
   }
 </script>
 
-<div class="menu" use:clickOutside={{ onClose: () => dispatch('close') }} style="left: {x}px; top: {y}px">
+<div class="menu" use:clickOutside={{ onClose: () => dispatch('close') }} style="left: {x}px; top: {y}px" use:fitViewport={{ x, y }}>
   {#each items as item}
     {#if item === 'sep'}
       <div class="sep"></div>

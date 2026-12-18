@@ -1,7 +1,7 @@
 <script>
   import { createEventDispatcher } from 'svelte'
   import EditableValue from './EditableValue.svelte'
-  import { clickOutside } from './actions.js'
+  import { clickOutside, fitViewport } from './actions.js'
   import ColourPickerPopup from './ColourPickerPopup.svelte'
   import BgPalette from './BgPalette.svelte'
   const dispatch = createEventDispatcher()
@@ -91,7 +91,7 @@
      on empty space in here bubbles past this popup into its host's own
      click handler. clickOutside listens on window in the capture phase
      (actions.js), so stopping the bubble phase here doesn't affect it. -->
-<div class="popup" on:click|stopPropagation use:clickOutside={{ onClose: () => dispatch('close') }} style="left: {x}px; top: {y}px">
+<div class="popup" on:click|stopPropagation use:clickOutside={{ onClose: () => dispatch('close') }} style="left: {x}px; top: {y}px" use:fitViewport={{ x, y }}>
   <div class="section-label">Background</div>
   <BgPalette value={bg}
     on:pick={e   => dispatch('change', { kind: 'bg', value: e.detail })}
