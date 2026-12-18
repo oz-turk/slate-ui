@@ -32,10 +32,20 @@ public partial class SlateWindow
     private readonly Dictionary<string, SlateViewportControl> _viewports = new();
     private bool _viewportRedrawHooked;
 
-    // Custom Preview rows with Focus on (source ids). The orbit pivot is the
-    // centre of their combined bounding box, re-read at every drag start, so
-    // it follows the geometry without ever moving the camera on a solve.
-    private HashSet<string> _focusIds = new();
+    // What each viewport works from, by viewport (tab) id — built by the UI
+    // from the Custom Preview rows of the viewport's workspace (viewportScopes
+    // in layout.js). Ids are Custom Preview source ids.
+    //   Focus  the orbit pivot is the centre of their combined bounding box,
+    //          re-read at every drag start, so it follows the geometry
+    //          without ever moving the camera on a solve.
+    //   Show   null = everything GH previews; otherwise the only previews
+    //          this viewport draws (isolate) — see BeginIsolation.
+    private sealed class ViewportScope
+    {
+        public HashSet<string> Focus = new();
+        public HashSet<string>? Show;
+    }
+    private Dictionary<string, ViewportScope> _scopes = new();
 
     // ── messages in ──────────────────────────────────────────────────────────
 
@@ -58,7 +68,7 @@ public partial class SlateWindow
         if (!_viewports.TryGetValue(id, out var vc))
         {
             if (!visible || r.Width <= 0 || r.Height <= 0) return;
-            vc = new SlateViewportControl { Pivot = FocusPivot, ReturnFocus = () => _webView.Focus() };
+            vc = new SlateViewportControl { Pivot = vp => FocusPivot(id, vp), Isolate = () => BeginIsolation(id), ReturnFocus = () => _webView.Focus() };
             vc.NavigationEnded += () => PostViewportState(id, vc);
             // Device px in the WebView's client space (it is Dock=Fill, same
             // origin as vc's parent); JS divides by devicePixelRatio.
@@ -196,7 +206,7 @@ public partial class SlateWindow
                 vp.ZoomExtents();
                 break;
             case "zoomFocus":
-                var box = FocusBox();
+                var box = FocusBox(id);
                 if (box.IsValid) vp.ZoomBoundingBox(box);
                 break;
             case "grid":       vp.ConstructionGridVisible = value.GetBoolean(); break;
@@ -209,14 +219,58 @@ public partial class SlateWindow
         PostViewportState(id, vc);
     }
 
-    // zoom:true only comes from a click on a row's Focus button: every open
-    // viewport then frames what's focused now (nothing → zoom extents). The
-    // plain form (load, row deleted…) just updates the orbit pivot.
+    // zoom (viewport ids) only comes from a click on a row's Focus button:
+    // those viewports then frame what's focused now (nothing → zoom extents).
+    // The plain form (load, row deleted, isolate…) updates the orbit pivots
+    // and what each viewport shows.
     private void OnViewportFocus(JsonElement root)
     {
-        _focusIds = new HashSet<string>(root.GetProperty("ids").EnumerateArray().Select(e => e.GetString() ?? ""));
-        if (!(root.TryGetProperty("zoom", out var z) && z.GetBoolean())) return;
-        ZoomViewportsToFocus(extentsIfNone: true);
+        var scopes = new Dictionary<string, ViewportScope>();
+        if (root.TryGetProperty("scopes", out var sc) && sc.ValueKind == JsonValueKind.Object)
+            foreach (var p in sc.EnumerateObject())
+            {
+                var scope = new ViewportScope();
+                if (p.Value.TryGetProperty("focus", out var f) && f.ValueKind == JsonValueKind.Array)
+                    scope.Focus = new HashSet<string>(f.EnumerateArray().Select(e => e.GetString() ?? ""));
+                if (p.Value.TryGetProperty("show", out var sh) && sh.ValueKind == JsonValueKind.Array)
+                    scope.Show = new HashSet<string>(sh.EnumerateArray().Select(e => e.GetString() ?? ""));
+                scopes[p.Name] = scope;
+            }
+        _scopes = scopes;
+        if (root.TryGetProperty("zoom", out var z) && z.ValueKind == JsonValueKind.Array)
+            ZoomViewportsToFocus(extentsIfNone: true, new HashSet<string>(z.EnumerateArray().Select(e => e.GetString() ?? "")));
+        // What a viewport shows may have changed (isolate on/off).
+        foreach (var vc in _viewports.Values)
+            if (vc.Visible && !vc.IsDisposed) vc.Refresh();
+    }
+
+    // Isolate: GH itself draws its previews into every Rhino viewport, and has
+    // no per-viewport switch. So for the length of ONE paint of ONE Slate
+    // viewport, every preview that isn't in the viewport's Show set is flagged
+    // Hidden, and unflagged by the returned action right after. The paint is
+    // synchronous, so nothing else (Rhino's own viewports, the canvas, a
+    // solve, the saved file) ever sees the flag. null = nothing to restore.
+    private Action? BeginIsolation(string id)
+    {
+        if (!_scopes.TryGetValue(id, out var scope) || scope.Show == null) return null;
+        var doc = HostDocument;
+        if (doc == null) return null;
+        var keep = new HashSet<Guid>();
+        foreach (var sid in scope.Show)
+            if (TryGetPreview(sid, out _, out var keepGuid)) keep.Add(keepGuid);
+        var hidden = new List<Grasshopper.Kernel.IGH_PreviewObject>();
+        try
+        {
+            foreach (var o in doc.Objects)
+                if (o is Grasshopper.Kernel.IGH_PreviewObject p && !p.Hidden && !keep.Contains(o.InstanceGuid))
+                {
+                    p.Hidden = true;
+                    hidden.Add(p);
+                }
+        }
+        catch { /* restore whatever was flagged so far */ }
+        if (hidden.Count == 0) return null;
+        return () => { foreach (var p in hidden) { try { p.Hidden = false; } catch { } } };
     }
 
     // Frames what's focused in every open viewport (view direction kept).
@@ -224,12 +278,13 @@ public partial class SlateWindow
     // a scene can build a model of a very different size or place, and the old
     // framing would leave it off-screen. Ordinary solves (slider drags) never
     // move the camera.
-    private void ZoomViewportsToFocus(bool extentsIfNone)
+    private void ZoomViewportsToFocus(bool extentsIfNone, HashSet<string>? only = null)
     {
-        var box = FocusBox();
-        if (!box.IsValid && !extentsIfNone) return;
         foreach (var kv in _viewports)
         {
+            if (only != null && !only.Contains(kv.Key)) continue;
+            var box = FocusBox(kv.Key);
+            if (!box.IsValid && !extentsIfNone) continue;
             var vp = kv.Value.Cam;
             if (box.IsValid) vp.ZoomBoundingBox(box);
             else vp.ZoomExtents();
@@ -349,11 +404,12 @@ public partial class SlateWindow
 
     // ── focus ────────────────────────────────────────────────────────────────
 
-    private BoundingBox FocusBox()
+    private BoundingBox FocusBox(string viewportId)
     {
         var box = BoundingBox.Empty;
-        foreach (var id in _focusIds)
-            if (_customPreviews.TryGetValue(id, out var cp) && !cp.Hidden)
+        if (!_scopes.TryGetValue(viewportId, out var scope)) return box;
+        foreach (var id in scope.Focus)
+            if (TryGetPreview(id, out var cp, out _) && !cp.Hidden)
             {
                 var b = cp.ClippingBox;
                 if (b.IsValid) box.Union(b);
@@ -362,9 +418,9 @@ public partial class SlateWindow
     }
 
     // Orbit pivot: the focused previews' centre, else the camera target.
-    private Point3d FocusPivot(RhinoViewport vp)
+    private Point3d FocusPivot(string viewportId, RhinoViewport vp)
     {
-        var box = FocusBox();
+        var box = FocusBox(viewportId);
         return box.IsValid ? box.Center : vp.CameraTarget;
     }
 
@@ -608,6 +664,9 @@ public class SlateViewportControl : ViewportControl
     // True = GH is mid-solve: skip this paint and keep the last frame (the
     // window repaints at SolutionEnd — see SlateWindow.HoldViewportPaint).
     public Func<bool>? HoldPaint;
+    // Called right before this viewport draws; the action it returns (if any)
+    // is called right after. See SlateWindow.BeginIsolation.
+    public Func<Action?>? Isolate;
 
     // ── where the picture comes from ─────────────────────────────────────────
     //
@@ -727,7 +786,9 @@ public class SlateViewportControl : ViewportControl
             // Shaded-looking whatever its display mode is (Rendered showed
             // edges and no materials).
             var mode = view.ActiveViewport.DisplayMode;
-            bmp = mode != null ? view.CaptureToBitmap(size, mode) : view.CaptureToBitmap(size);
+            var restore = Isolate?.Invoke();
+            try { bmp = mode != null ? view.CaptureToBitmap(size, mode) : view.CaptureToBitmap(size); }
+            finally { restore?.Invoke(); }
         }
         catch { /* keep the last frame */ }
         finally { Capturing = false; }
@@ -742,8 +803,9 @@ public class SlateViewportControl : ViewportControl
         if (!CaptureMode)
         {
             if (hold) return;
+            var restore = Isolate?.Invoke();
             try { base.OnPaint(e); }
-            finally { RenderTargetReset.Clear(Handle, Viewport); }
+            finally { RenderTargetReset.Clear(Handle, Viewport); restore?.Invoke(); }
             return;
         }
         // Held (GH mid-solve): the last frame is painted again.

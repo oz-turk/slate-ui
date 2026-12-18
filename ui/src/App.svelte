@@ -8,7 +8,7 @@
   import SettingsPanel  from './lib/SettingsPanel.svelte'
   import ParamViewerFullscreen from './lib/ParamViewerFullscreen.svelte'
   import {
-    layout, workspaces, activeWorkspaceId, allLeaves, restoreLayout, restoreWorkspaces, focusedPreviewIds,
+    layout, workspaces, activeWorkspaceId, allLeaves, restoreLayout, restoreWorkspaces, viewportScopes,
     updatePane, syncControl, removeAllBySourceId, clearAllWorkspaces, resetToDefault, makeLeaf, setActiveWorkspace,
     posAppend, applyWindowEdgeResize, orderedItems, MIN_PANE_SIZE
   } from './stores/layout.js'
@@ -29,12 +29,13 @@
   // main[data-theme] — see app.css's comment: custom properties don't
   // inherit upward from <main> to <body>/<html>), so <html> itself needs
   // the attribute too, not just the <main data-theme> below.
-  // Focused Custom Preview rows → C# (viewport orbit pivot). Only on change.
+  // Focused / isolated Custom Preview rows → C# (each viewport's orbit pivot
+  // and what it shows). Only on change.
   let lastFocusKey = null
   $: {
-    const ids = focusedPreviewIds($workspaces)
-    const key = ids.join(',')
-    if (key !== lastFocusKey) { lastFocusKey = key; postToCs({ type: 'viewport_focus', ids }) }
+    const scopes = viewportScopes($workspaces)
+    const key = JSON.stringify(scopes)
+    if (key !== lastFocusKey) { lastFocusKey = key; postToCs({ type: 'viewport_focus', scopes }) }
   }
 
   $: document.documentElement.dataset.theme = $theme
@@ -681,7 +682,7 @@
     // Native "Trigger" (GH_Timer) — no single "value": interval (signed ms,
     // sign = mode) + intervalString (GH's own formatted text) + lockTargets.
     if (msg.type === 'trigger_added') {
-      addCapturedControl({ id: msg.id, type: 'trigger', name: msg.name, interval: msg.interval, intervalString: msg.intervalString, lockTargets: msg.lockTargets }, msg)
+      addCapturedControl({ id: msg.id, type: 'trigger', name: msg.name, interval: msg.interval, intervalString: msg.intervalString, lockTargets: msg.lockTargets, paused: !!msg.paused }, msg)
     }
 
     // Native geometry-holding param (Point/Curve/Brep/Mesh/Surface/SubD/Box/
@@ -729,14 +730,22 @@
     // the viewport name pattern. customPreview_update catches changes made on
     // the native canvas (see PushCustomPreviewUpdates in SlateWindow.cs).
     if (msg.type === 'customPreview_added') {
-      addCapturedControl({ id: msg.id, type: 'customPreview', name: msg.name, preview: msg.preview, render: msg.render, enabled: msg.enabled, filter: msg.filter, colour: msg.colour ?? null, colourLinked: !!msg.colourLinked }, msg)
+      // variant 'curve' = Rhino 8's Custom Curve Preview: a linetype in place
+      // of the viewport filter, no Render flag.
+      const kind = msg.variant === 'curve'
+        ? { variant: 'curve', linetype: msg.linetype ?? '', linetypeLinked: !!msg.linetypeLinked, linetypes: msg.linetypes ?? [], linetypeDashes: msg.linetypeDashes ?? {} }
+        : { render: msg.render, filter: msg.filter }
+      addCapturedControl({ id: msg.id, type: 'customPreview', name: msg.name, preview: msg.preview, enabled: msg.enabled, colour: msg.colour ?? null, colourLinked: !!msg.colourLinked, ...kind }, msg)
     }
 
     if (msg.type === 'customPreview_update') {
       // Colour: not while its picker is being dragged (the echo of an older
       // step would pull the picker back) — same guard as the slider rows.
       const colour = get(draggingControl)?.sourceId === msg.id ? {} : { colour: msg.colour ?? null }
-      syncControl(msg.id, { name: msg.name, preview: msg.preview, render: msg.render, enabled: msg.enabled, filter: msg.filter, colourLinked: !!msg.colourLinked, ...colour })
+      const kind = msg.variant === 'curve'
+        ? { variant: 'curve', linetype: msg.linetype ?? '', linetypeLinked: !!msg.linetypeLinked, linetypes: msg.linetypes ?? [], linetypeDashes: msg.linetypeDashes ?? {} }
+        : { render: msg.render, filter: msg.filter }
+      syncControl(msg.id, { name: msg.name, preview: msg.preview, enabled: msg.enabled, colourLinked: !!msg.colourLinked, ...kind, ...colour })
     }
 
     // Native "Param Viewer" (GH_ParamViewer) — tree is the generic
@@ -814,7 +823,7 @@
     // (ModeBox/LockBox, or the right-click Interval submenu) — see
     // PushTriggerUpdates in SlateWindow.cs.
     if (msg.type === 'trigger_update') {
-      syncControl(msg.id, { name: msg.name, interval: msg.interval, intervalString: msg.intervalString, lockTargets: msg.lockTargets })
+      syncControl(msg.id, { name: msg.name, interval: msg.interval, intervalString: msg.intervalString, lockTargets: msg.lockTargets, paused: !!msg.paused })
     }
 
     // Scenes reference captured controls by id, so they go with them.

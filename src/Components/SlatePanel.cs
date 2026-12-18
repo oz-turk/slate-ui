@@ -223,6 +223,7 @@ public class SlatePanel : GH_Component
                                                                  { win.AddDataDam(tab, null, dd); dataDamCount++; }
                         else if (o is Grasshopper.Kernel.Components.GH_CustomPreviewComponent cpc)
                                                                  { win.AddCustomPreview(tab, null, cpc); customPreviewCount++; }
+                        else if (SlateWindow.IsCurvePreview(o))  { win.AddCurvePreview(tab, null, (IGH_Component)o); customPreviewCount++; }
                         else if (o is GH_ParamViewer pv)        { win.AddParamViewer(tab, null, pv); paramViewerCount++; }
                     }
 

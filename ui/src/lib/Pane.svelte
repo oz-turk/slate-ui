@@ -24,7 +24,7 @@
   import { suppressDuring } from '../stores/history.js'
   import { PANE_PATTERNS, PANE_PATTERN_DEFAULTS } from './panePatterns.js'
   import { compositeOverOpaque } from './colorUtils.js'
-  import { layout, activeWorkspaceId, updatePane, findLeaf, newTabId, splitPane, splitPaneSpanning, newSplitId, setSplitSize, collapsePane, findNeighborPane, moveCrossPaneItem, extractSlidersByIds, orderedItems, posBetween, posAppend, withAppendedPositions, reorderTabTopLevel, removeAllBySourceId, countBySourceId, focusedPreviewIds, workspaces, syncControl } from '../stores/layout.js'
+  import { layout, activeWorkspaceId, updatePane, findLeaf, newTabId, splitPane, splitPaneSpanning, newSplitId, setSplitSize, collapsePane, findNeighborPane, moveCrossPaneItem, extractSlidersByIds, orderedItems, posBetween, posAppend, withAppendedPositions, reorderTabTopLevel, removeAllBySourceId, countBySourceId, viewportScopes, workspaces, syncControl } from '../stores/layout.js'
   import { tabDrag, itemDrag } from '../stores/dragState.js'
   import { computeAlignedSnapTargets, snapRaw } from './splitSnap.js'
   import { mode, deleteRequest, captureRequest, clearSelectionTick, groupSelectionTick, hoverHint, theme, strataAvailable } from '../stores/uiState.js'
@@ -381,11 +381,31 @@
       }
       items.push('sep')
     }
+    // Custom Preview: the Focus and eye buttons' Alt+click, findable here.
+    if (slider.type === 'customPreview') {
+      const previewIso = slider.isolate && slider.preview !== false
+      const focusIso = slider.focusIsolate && slider.focus === true
+      items.push({
+        label: `${focusIso ? '✓' : ' '} Isolate Focus in This Workspace   (Alt+click)`,
+        action: () => {
+          if (!focusIso && !slider.focus) onCustomPreviewChange(slider.id, { field: 'focus', value: true })
+          onCustomPreviewChange(slider.id, { field: 'focusIsolate', value: !focusIso })
+        }
+      })
+      items.push({
+        label: `${previewIso ? '✓' : ' '} Isolate Preview in This Workspace   (Alt+click)`,
+        action: () => {
+          if (!previewIso && slider.preview === false) onCustomPreviewChange(slider.id, { field: 'preview', value: true })
+          onCustomPreviewChange(slider.id, { field: 'isolate', value: !previewIso })
+        }
+      })
+      items.push('sep')
+    }
     items.push({ label: 'Delete', action: () => removeSlider(activeTab.id, slider.id) })
     if (countBySourceId(sourceId) > 1) {
       items.push({ label: 'Delete All Copies', danger: true, action: () => { removeAllBySourceId(sourceId); postStateSnapshot() } })
     }
-    const menuW = 170, menuH = items.reduce((h, it) => h + (it === 'sep' ? 9 : 30), 8)
+    const menuW = slider.type === 'customPreview' ? 290 : 170, menuH = items.reduce((h, it) => h + (it === 'sep' ? 9 : 30), 8)
     contextMenu = {
       x: Math.min(pos.x, window.innerWidth  - menuW - 8),
       y: Math.max(8, Math.min(pos.y, window.innerHeight - menuH - 8)),
@@ -631,7 +651,7 @@
   function onTriggerChange(sliderId, detail) {
     if (detail.kind === 'fire') {
       postToCs({ type: 'trigger_fire', id: sourceIdFor(sliderId) })
-      return
+      return   // play/pause state comes back as trigger_update
     }
     if (detail.kind === 'lock') {
       patchSlider(sliderId, { lockTargets: detail.value })
@@ -691,6 +711,30 @@
       postToCs({ type: 'custompreview_bake', id: sourceIdFor(sliderId) })
       return
     }
+    if (detail.field === 'focus' || detail.field === 'focusIsolate' || detail.field === 'isolate') {
+      // Slate-only, no native property. Focus itself is shared by every copy
+      // of the row, like Preview. The two Isolate states are per row: they
+      // count for this row's workspace only, so a copy elsewhere keeps its
+      // own. App.svelte sends the new scopes to C# when the store changes.
+      if (detail.field === 'focus') syncControl(sourceIdFor(sliderId), { focus: detail.value })
+      else patchSlider(sliderId, { [detail.field]: detail.value })
+      postStateSnapshot()
+      if (detail.field !== 'isolate') {
+        // A click on Focus (on, off, isolate) also zooms the viewports it
+        // changes onto what's focused now (nothing left → zoom extents): this
+        // workspace's, and for plain Focus every workspace's that isn't
+        // focus-isolated. Only here — not on load or row delete — so a saved
+        // camera never moves by itself.
+        const scopes = viewportScopes(get(workspaces))
+        const here = get(activeWorkspaceId)
+        // A focus-isolated workspace ignores plain Focus (its own rows'
+        // too): its viewports only move when its isolated set changes.
+        const zoom = Object.keys(scopes).filter(id =>
+          detail.field === 'focus' ? !scopes[id].focusIsolated : scopes[id].ws === here)
+        postToCs({ type: 'viewport_focus', scopes, zoom })
+      }
+      return
+    }
     // Every copy of this preview (any tab, any workspace) shows the same GH
     // component, so all of them take the new value now. Patching only the
     // clicked row left the other copies showing the old state until the next
@@ -698,14 +742,6 @@
     // (and no customPreview_update) follows the change.
     syncControl(sourceIdFor(sliderId), { [detail.field]: detail.value })
     postStateSnapshot()
-    if (detail.field === 'focus') {
-      // Slate-only, no native property. Every click (on or off) also zooms the
-      // open viewports onto what's focused now (nothing left → zoom extents).
-      // Only here — not on load or row delete — so a saved camera never moves
-      // by itself. The store is already updated, so the set is current.
-      postToCs({ type: 'viewport_focus', ids: focusedPreviewIds(get(workspaces)), zoom: true })
-      return
-    }
     postToCs({ type: 'custompreview_change', id: sourceIdFor(sliderId), field: detail.field, value: detail.value })
   }
 

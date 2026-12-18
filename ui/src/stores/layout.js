@@ -505,16 +505,47 @@ function collectBySourceFromGroups(groups, sourceId, out) {
     collectBySourceFromGroups(g.groups ?? [], sourceId, out)
   }
 }
-// Source ids of every Custom Preview row with Focus on, any workspace — the
-// viewport tabs orbit around the centre of these (SlateViewports.cs).
-export function focusedPreviewIds(wss) {
-  const ids = new Set()
-  const visit = s => { if (s.type === 'customPreview' && s.focus) ids.add(s.sourceId ?? s.id) }
-  const visitGroups = gs => { for (const g of gs) { g.sliders.forEach(visit); visitGroups(g.groups ?? []) } }
-  for (const w of wss)
+// What each viewport tab works from, by tab id (SlateViewports.cs). A Custom
+// Preview row's Focus and Preview are shared by all its copies and count
+// everywhere. Each also has an Isolate state (Alt+click), set per row, that
+// counts only for the row's own workspace — so every viewport in a workspace
+// gets the same answer:
+//   focus          source ids it orbits around. Normally every focused row
+//                  of every workspace. Once a row in the workspace has its
+//                  focus isolated: only those rows.
+//   focusIsolated  whether that is the case.
+//   show           null = everything GH previews. Once a row in the workspace
+//                  has its preview isolated: only those rows, plus the
+//                  focus-isolated ones (what the camera turns around is
+//                  never hidden).
+//   ws             the workspace id.
+export function viewportScopes(wss) {
+  const allFocus = new Set()
+  const perWs = wss.map(w => {
+    const focusIso = new Set(), isolate = new Set(), viewports = []
+    const visit = s => {
+      if (s.type !== 'customPreview') return
+      const id = s.sourceId ?? s.id
+      if (s.focus) allFocus.add(id)
+      if (s.focus && s.focusIsolate) focusIso.add(id)
+      if (s.isolate && s.preview !== false) isolate.add(id)
+    }
+    const visitGroups = gs => { for (const g of gs) { g.sliders.forEach(visit); visitGroups(g.groups ?? []) } }
     for (const leaf of allLeaves(w.layout))
-      for (const t of leaf.tabs) { t.sliders.forEach(visit); visitGroups(t.groups ?? []) }
-  return [...ids].sort()
+      for (const t of leaf.tabs) {
+        if (t.viewport) viewports.push(t.id)
+        t.sliders.forEach(visit); visitGroups(t.groups ?? [])
+      }
+    return { id: w.id, focusIso, isolate, viewports }
+  })
+  const out = {}
+  for (const w of perWs) {
+    const focusIsolated = w.focusIso.size > 0
+    const focus = [...(focusIsolated ? w.focusIso : allFocus)].sort()
+    const show = w.isolate.size ? [...new Set([...w.isolate, ...w.focusIso])].sort() : null
+    for (const v of w.viewports) out[v] = { focus, focusIsolated, show, ws: w.id }
+  }
+  return out
 }
 
 export function countBySourceId(sourceId) {

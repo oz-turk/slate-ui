@@ -51,14 +51,23 @@ public static class SlateEvent
     // positive = cyclic, value = ms); intervalString is GH's own formatted
     // display text ("1 second", "----------" for Manual), sent so Slate never
     // has to reimplement that formatting for the initial/native-driven state.
-    public static string TriggerAdded(string tabId, string id, string name, int interval, string intervalString, bool lockTargets, string? groupId = null) =>
-        JsonSerializer.Serialize(new { type = "trigger_added", tabId, id, name, interval, intervalString, lockTargets, groupId });
+    public static string TriggerAdded(string tabId, string id, string name, int interval, string intervalString, bool lockTargets, bool paused, string? groupId = null) =>
+        JsonSerializer.Serialize(new { type = "trigger_added", tabId, id, name, interval, intervalString, lockTargets, paused, groupId });
 
     // Native "Custom Preview" (GH_CustomPreviewComponent): four independent
     // native properties - preview (!Hidden), render (IncludeInRender),
     // enabled (!Locked) and the viewport name filter.
     public static string CustomPreviewAdded(string tabId, string id, string name, bool preview, bool render, bool enabled, string filter, string? colour, bool colourLinked, string? groupId = null) =>
         JsonSerializer.Serialize(new { type = "customPreview_added", tabId, id, name, preview, render, enabled, filter, colour, colourLinked, groupId });
+
+    // Rhino 8's native "Custom Curve Preview": the same row (variant "curve")
+    // with a linetype in place of the viewport filter and no Render flag.
+    // linetypes = the names the row's list offers.
+    public static string CurvePreviewAdded(string tabId, string id, string name, bool preview, bool enabled, string? colour, bool colourLinked, string linetype, bool linetypeLinked, List<string> linetypes, Dictionary<string, string> linetypeDashes, string? groupId = null) =>
+        JsonSerializer.Serialize(new { type = "customPreview_added", variant = "curve", tabId, id, name, preview, enabled, colour, colourLinked, linetype, linetypeLinked, linetypes, linetypeDashes, groupId });
+
+    public static string CurvePreviewUpdated(string id, string name, bool preview, bool enabled, string? colour, bool colourLinked, string linetype, bool linetypeLinked, List<string> linetypes, Dictionary<string, string> linetypeDashes) =>
+        JsonSerializer.Serialize(new { type = "customPreview_update", variant = "curve", id, name, preview, enabled, colour, colourLinked, linetype, linetypeLinked, linetypes, linetypeDashes });
 
     public static string CustomPreviewUpdated(string id, string name, bool preview, bool render, bool enabled, string filter, string? colour, bool colourLinked) =>
         JsonSerializer.Serialize(new { type = "customPreview_update", id, name, preview, render, enabled, filter, colour, colourLinked });

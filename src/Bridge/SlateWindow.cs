@@ -290,6 +290,27 @@ public partial class SlateWindow : Form
     // ViewportFilter are all plain public properties - see the context menu.
     private readonly Dictionary<string, GH_CustomPreviewComponent> _customPreviews = new();
 
+    // Rhino 8's native "Custom Curve Preview" (IOComponents.gha, inputs Curve /
+    // Linetype / Colour). Unlike Custom Preview it draws curves in Rendered
+    // mode. Not referenced at compile time (Slate builds against Rhino 7), so
+    // it is recognised by component id and driven through IGH_Component. In
+    // the UI it is a customPreview row with variant "curve".
+    private static readonly Guid CurvePreviewGuid = new("eeb8f5d3-2c5e-46bd-a368-10f0f9576fe9");
+    private static readonly Guid ContinuousLinetypeId = new("3999bed5-78ee-4d73-a059-032224c6fd55");
+    private readonly Dictionary<string, IGH_Component> _curvePreviews = new();
+
+    public static bool IsCurvePreview(object? o) =>
+        o is IGH_Component c && c.ComponentGuid == CurvePreviewGuid && c.Params.Input.Count >= 3 && c is IGH_PreviewObject;
+
+    // Either kind of captured preview row, as what the viewports need.
+    private bool TryGetPreview(string id, out IGH_PreviewObject preview, out Guid guid)
+    {
+        if (_customPreviews.TryGetValue(id, out var cp)) { preview = cp; guid = cp.InstanceGuid; return true; }
+        if (_curvePreviews.TryGetValue(id, out var cv) && cv is IGH_PreviewObject po) { preview = po; guid = cv.InstanceGuid; return true; }
+        preview = null!; guid = Guid.Empty;
+        return false;
+    }
+
     // Native "Param Viewer" (Grasshopper.Kernel.Special.GH_ParamViewer) — an
     // IGH_Param whose own value type (GH_StructurePath) isn't the data we
     // actually want; what we read instead is GraphicTree, the recursive
@@ -341,6 +362,7 @@ public partial class SlateWindow : Form
         if (_geometryParams.TryGetValue(id, out var gp))    { obj = gp;  return true; }
         if (_dataDams.TryGetValue(id, out var dd))          { obj = dd;  return true; }
         if (_customPreviews.TryGetValue(id, out var cpv))   { obj = cpv; return true; }
+        if (_curvePreviews.TryGetValue(id, out var cvp))    { obj = cvp; return true; }
         if (_paramViewers.TryGetValue(id, out var pvw))     { obj = pvw; return true; }
         if (_pathMappers.TryGetValue(id, out var pmw))      { obj = pmw; return true; }
         obj = null!;
@@ -479,6 +501,165 @@ public partial class SlateWindow : Form
         _customPreviews[id] = cp;
         var (hex, linked) = DescribePreviewColour(cp);
         PostToJs(SlateEvent.CustomPreviewAdded(tabId, id, cp.NickName, !cp.Hidden, cp.IncludeInRender, !cp.Locked, cp.ViewportFilter ?? "", hex, linked, groupId));
+    }
+
+    public void AddCurvePreview(string tabId, string? groupId, IGH_Component cv)
+    {
+        string id = cv.InstanceGuid.ToString();
+        _curvePreviews[id] = cv;
+        var (hex, linked) = DescribeCurveColour(cv);
+        var (lt, ltLinked, options) = DescribeCurveLinetype(cv);
+        PostToJs(SlateEvent.CurvePreviewAdded(tabId, id, cv.NickName, !((IGH_PreviewObject)cv).Hidden, !cv.Locked, hex, linked, lt, ltLinked, options, LinetypeDashes(), groupId));
+    }
+
+    // Colour input (index 2): first colour there, "#rrggbbaa"; linked = wired.
+    private static (string? hex, bool linked) DescribeCurveColour(IGH_Component cv)
+    {
+        var p = cv.Params.Input[2];
+        bool linked = p.SourceCount > 0;
+        try
+        {
+            IEnumerable<IGH_Goo> items = p.VolatileData.AllData(true);
+            if (p.VolatileData.DataCount == 0 && p is GH_PersistentParam<GH_Colour> pp)
+                items = pp.PersistentData.AllData(true);
+            foreach (var g in items)
+                if (g is GH_Colour col) return (ColorToHex(col.Value), linked);
+        }
+        catch { }
+        return (null, linked);
+    }
+
+    private static void SetCurveColour(IGH_Component cv, string hex)
+    {
+        if (!(cv.Params.Input[2] is GH_PersistentParam<GH_Colour> p) || p.SourceCount > 0) return;
+        p.PersistentData.Clear();
+        p.PersistentData.Append(new GH_Colour(HexToColor(hex)));
+        p.ExpireSolution(false);
+    }
+
+    // Linetype input (index 1, Param_ModelLinetype — a Rhino 8 type, hence the
+    // reflection). name = the first linetype there ("" when the input is
+    // empty: the component then draws nothing). options = Continuous plus the
+    // Rhino document's linetype table, which is what can be picked.
+    private static (string name, bool linked, List<string> options) DescribeCurveLinetype(IGH_Component cv)
+    {
+        var p = cv.Params.Input[1];
+        string name = "";
+        try
+        {
+            IGH_Goo? first = p.VolatileData.AllData(true).FirstOrDefault();
+            if (first == null && p.GetType().GetProperty("PersistentData")?.GetValue(p) is IGH_Structure pd)
+                first = pd.AllData(true).FirstOrDefault();
+            var path = first?.GetType().GetProperty("Path")?.GetValue(first)?.ToString();
+            // The built-in one reads "(Continuous)".
+            if (!string.IsNullOrEmpty(path)) name = path!.Trim('(', ')');
+        }
+        catch { }
+
+        var options = new List<string> { "Continuous" };
+        try
+        {
+            var doc = Rhino.RhinoDoc.ActiveDoc;
+            if (doc != null)
+                foreach (var lt in doc.Linetypes)
+                    if (lt != null && !lt.IsDeleted && !string.IsNullOrEmpty(lt.Name)
+                        && !options.Contains(lt.Name, StringComparer.OrdinalIgnoreCase))
+                        options.Add(lt.Name);
+        }
+        catch { }
+        if (name != "" && !options.Contains(name, StringComparer.OrdinalIgnoreCase)) options.Add(name);
+        return (name, p.SourceCount > 0, options);
+    }
+
+    // The document's linetype patterns as SVG stroke-dasharray strings, by
+    // name, for the line samples in the row's list. One pattern is scaled to
+    // 16 of the sample's 32 units, so it shows twice whatever its model size.
+    // A name not in here (Continuous) draws solid.
+    private static Dictionary<string, string> LinetypeDashes()
+    {
+        var result = new Dictionary<string, string>();
+        try
+        {
+            var doc = Rhino.RhinoDoc.ActiveDoc;
+            if (doc == null) return result;
+            foreach (var lt in doc.Linetypes)
+            {
+                if (lt == null || lt.IsDeleted || string.IsNullOrEmpty(lt.Name) || result.ContainsKey(lt.Name)) continue;
+                // Runs of dash / gap lengths, starting with a dash.
+                var runs = new List<double>();
+                bool runSolid = true;
+                double total = 0;
+                for (int i = 0; i < lt.SegmentCount; i++)
+                {
+                    lt.GetSegment(i, out double len, out bool solid);
+                    len = Math.Abs(len);
+                    total += len;
+                    if (runs.Count == 0) { if (!solid) runs.Add(0); runs.Add(len); runSolid = solid; }
+                    else if (solid == runSolid) runs[runs.Count - 1] += len;
+                    else { runs.Add(len); runSolid = solid; }
+                }
+                if (runs.Count < 2 || total <= 0) continue;
+                if (runs.Count % 2 == 1) runs.Add(0);
+                double k = 16.0 / total;
+                var parts = new List<string>();
+                for (int i = 0; i < runs.Count; i++)
+                {
+                    // Round caps add to every dash: a dot is a near-zero dash,
+                    // and a gap needs room to stay visible.
+                    double v = i % 2 == 0 ? Math.Max(0.1, runs[i] * k - 1.6) : Math.Max(2.6, runs[i] * k + 1.6);
+                    parts.Add(v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+                }
+                result[lt.Name] = string.Join(" ", parts);
+            }
+        }
+        catch { }
+        return result;
+    }
+
+    // Writes one linetype to the input's own data and solves. Ignored while
+    // the input is wired, or when the name is no longer in the document.
+    private static void SetCurveLinetype(IGH_Component cv, string name)
+    {
+        var p = cv.Params.Input[1];
+        if (p.SourceCount > 0) return;
+        try
+        {
+            var t = p.GetType().Assembly.GetType("Grasshopper.Rhinoceros.Drafting.ModelLinetype");
+            var pd = p.GetType().GetProperty("PersistentData")?.GetValue(p);
+            if (t == null || pd == null) return;
+            object? item = null;
+            var lt = Rhino.RhinoDoc.ActiveDoc?.Linetypes.FirstOrDefault(l =>
+                l != null && !l.IsDeleted && string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (lt != null) item = Activator.CreateInstance(t, lt);
+            else if (string.Equals(name, "Continuous", StringComparison.OrdinalIgnoreCase))
+                item = Activator.CreateInstance(t, ContinuousLinetypeId);
+            if (item == null) return;
+            pd.GetType().GetMethod("Clear", Type.EmptyTypes)?.Invoke(pd, null);
+            pd.GetType().GetMethod("Append", new[] { t })?.Invoke(pd, new[] { item });
+            p.ExpireSolution(true);
+        }
+        catch (Exception ex) { Log("SetCurveLinetype: " + ex.Message); }
+    }
+
+    // Same fingerprint diff as PushCustomPreviewUpdates. Also runs on the
+    // poll timer: the linetype list changes in Rhino, without any GH solve.
+    private static void PushCurvePreviewUpdates()
+    {
+        var win = _instance;
+        if (win == null) return;
+        foreach (var kv in win._curvePreviews)
+        {
+            var cv = kv.Value;
+            bool hiddenNow = ((IGH_PreviewObject)cv).Hidden;
+            var (hex, linked) = DescribeCurveColour(cv);
+            var (lt, ltLinked, options) = DescribeCurveLinetype(cv);
+            var dashes = LinetypeDashes();
+            var fingerprint = cv.NickName + "|" + hiddenNow + "|" + cv.Locked + "|" + hex + "|" + linked + "|" + lt + "|" + ltLinked + "|" + string.Join("\n", options)
+                + "|" + string.Join("\n", dashes.Select(d => d.Key + "=" + d.Value));
+            if (_lastPushedCustomPreviews.TryGetValue(kv.Key, out var last) && last == fingerprint) continue;
+            _lastPushedCustomPreviews[kv.Key] = fingerprint;
+            win.PostToJs(SlateEvent.CurvePreviewUpdated(kv.Key, cv.NickName, !hiddenNow, !cv.Locked, hex, linked, lt, ltLinked, options, dashes));
+        }
     }
 
     // Custom Preview has no colour property: the colour is the material in
@@ -1488,6 +1669,7 @@ public partial class SlateWindow : Form
             PushDataDamGateUpdates();
             PushDataDamUpdates();
             PushCustomPreviewUpdates();
+            PushCurvePreviewUpdates();
             PushParamViewerUpdates();
             win.FlushHeldViewportPaint();
             win.PushDocStatus();
@@ -1770,7 +1952,10 @@ public partial class SlateWindow : Form
             var interval = kv.Value.Interval;
             var intervalString = kv.Value.IntervalString;
             var lockTargets = kv.Value.LockTargets;
-            var fingerprint = name + "" + interval + "" + intervalString + "" + lockTargets;
+            // Paused = the object's own Locked flag: that is what the native
+            // PlayBox toggles on a cyclic trigger (see trigger_fire).
+            var paused = kv.Value.Locked;
+            var fingerprint = name + "" + interval + "" + intervalString + "" + lockTargets + "" + paused;
             if (_lastPushedTriggers.TryGetValue(kv.Key, out var last) && last == fingerprint) continue;
             _lastPushedTriggers[kv.Key] = fingerprint;
 
@@ -1780,7 +1965,8 @@ public partial class SlateWindow : Form
                 name,
                 interval,
                 intervalString,
-                lockTargets
+                lockTargets,
+                paused
             }));
         }
     }
@@ -2268,6 +2454,8 @@ public partial class SlateWindow : Form
             }
             else if (win._customPreviews.TryGetValue(kv.Key, out var cpv))
                 SetPreviewColour(cpv, kv.Value);
+            else if (win._curvePreviews.TryGetValue(kv.Key, out var cvv))
+                SetCurveColour(cvv, kv.Value);
         }
 
         foreach (var kv in _latestMdValues)
@@ -2712,7 +2900,9 @@ public partial class SlateWindow : Form
         // Editing a slider's bounds on the canvas doesn't necessarily trigger a
         // solve (so no SolutionEnd), hence a cheap diff-cached poll on top of
         // the solve-end push in OnDocSolutionEnd.
-        _rangePollTimer.Tick += (_, _) => PushSliderRangeUpdates();
+        // The trigger rows ride along: play/pause on the canvas changes no
+        // solution either.
+        _rangePollTimer.Tick += (_, _) => { PushSliderRangeUpdates(); PushTriggerUpdates(); PushCurvePreviewUpdates(); };
         _rangePollTimer.Start();
     }
 
@@ -2888,16 +3078,27 @@ public partial class SlateWindow : Form
                     }
                     break;
 
-                // Mirrors clicking the native PlayBox — ExpireTargets() marks the
-                // wired targets expired, ExpireSolution(true) on the timer itself
-                // forces the actual recompute now (same idiom as panel_change,
-                // not the batched _latestValues/ScheduleSolution path).
+                // Mirrors clicking the native PlayBox, which does two different
+                // things (GH_TimerAttributes.RespondToMouseDown):
+                //   manual trigger: one update — ExpireTargets() marks the wired
+                //     targets expired, ExpireSolution(true) on the timer forces
+                //     the recompute now (same idiom as panel_change, not the
+                //     batched _latestValues/ScheduleSolution path).
+                //   cyclic trigger: play/pause — it toggles the timer's own
+                //     Locked flag. A paused timer is never scheduled, so firing
+                //     it once (what this did for both until 2026-12-18) moved
+                //     one step and stopped, and a trigger paused on the canvas
+                //     could not be started from Slate at all.
                 case "trigger_fire":
                     string tfid = root.GetProperty("id").GetString() ?? "";
                     if (_triggers.TryGetValue(tfid, out var trFire))
                     {
-                        trFire.ExpireTargets();
+                        if (trFire.Manual) trFire.ExpireTargets();
+                        else trFire.Locked = !trFire.Locked;
                         trFire.ExpireSolution(true);
+                        // Pausing ends the solves, so no SolutionEnd comes to
+                        // report the new state.
+                        PushTriggerUpdates();
                     }
                     break;
 
@@ -2968,6 +3169,27 @@ public partial class SlateWindow : Form
                                 break;
                             // Changes the solution, and the picker sends one per
                             // drag step: same latest-value batching as colour_change.
+                            case "colour":
+                                _latestColourValues[cpid] = root.GetProperty("value").GetString() ?? "";
+                                if (!_solveRunning) { _solveRunning = true; ApplyLatestValues(); }
+                                break;
+                        }
+                    }
+                    else if (_curvePreviews.TryGetValue(cpid, out var cvc))
+                    {
+                        switch (cpField)
+                        {
+                            case "preview":
+                                ((IGH_PreviewObject)cvc).Hidden = !root.GetProperty("value").GetBoolean();
+                                cvc.ExpirePreview(true);
+                                break;
+                            case "enabled":
+                                cvc.Locked = !root.GetProperty("value").GetBoolean();
+                                cvc.ExpireSolution(true);
+                                break;
+                            case "linetype":
+                                SetCurveLinetype(cvc, root.GetProperty("value").GetString() ?? "");
+                                break;
                             case "colour":
                                 _latestColourValues[cpid] = root.GetProperty("value").GetString() ?? "";
                                 if (!_solveRunning) { _solveRunning = true; ApplyLatestValues(); }
@@ -3466,6 +3688,7 @@ public partial class SlateWindow : Form
                                              { kind = "geometry param(s)"; add = () => AddGeometryParam(tabId!, groupId, gp, gpKind); }
         else if (o is GH_DataDamComponent dd) { kind = "data dam(s)";    add = () => AddDataDam(tabId!, groupId, dd); }
         else if (o is GH_CustomPreviewComponent cpc) { kind = "custom preview(s)"; add = () => AddCustomPreview(tabId!, groupId, cpc); }
+        else if (IsCurvePreview(o))         { kind = "custom preview(s)"; add = () => AddCurvePreview(tabId!, groupId, (IGH_Component)o); }
         else if (o is GH_ParamViewer pv)    { kind = "param viewer(s)";  add = () => AddParamViewer(tabId!, groupId, pv); }
 
         if (kind == null || add == null) return false;
@@ -3739,7 +3962,7 @@ public partial class SlateWindow : Form
       {
           if (proxy.Obsolete || proxy.Exposure == GH_Exposure.hidden) continue;
           string group = IconGroupOf(proxy.Desc.Category, proxy.Desc.SubCategory);
-          if (group == "other" && !extra.Contains(proxy.Type)) continue;
+          if (group == "other" && !extra.Contains(proxy.Type) && proxy.Guid != CurvePreviewGuid) continue;
           if (!seen.Add(proxy.Guid)) continue;
           string? icon = null;
           try
@@ -3760,8 +3983,8 @@ public partial class SlateWindow : Form
 
   private void BakeCustomPreview(string id)
     {
-        if (!_customPreviews.TryGetValue(id, out var cp)) return;
-        BakeWithDialog(cp);
+        if (_customPreviews.TryGetValue(id, out var cp)) BakeWithDialog(cp);
+        else if (_curvePreviews.TryGetValue(id, out var cv) && cv is IGH_BakeAwareObject bake) BakeWithDialog(bake);
     }
 
     private void ClearGeometryParamData(string id)
@@ -3989,7 +4212,7 @@ public partial class SlateWindow : Form
         string id = timer.InstanceGuid.ToString();
         _triggers[id] = timer;
 
-        PostToJs(SlateEvent.TriggerAdded(tabId, id, timer.NickName, timer.Interval, timer.IntervalString, timer.LockTargets, groupId));
+        PostToJs(SlateEvent.TriggerAdded(tabId, id, timer.NickName, timer.Interval, timer.IntervalString, timer.LockTargets, timer.Locked, groupId));
     }
 
     public void AddGeometryParam(string tabId, string? groupId, IGH_Param param, string kind)
@@ -4299,6 +4522,7 @@ public partial class SlateWindow : Form
         _geometryParams.Clear();
         _dataDams.Clear();
         _customPreviews.Clear();
+        _curvePreviews.Clear();
         _paramViewers.Clear();
         _pathMappers.Clear();
         _dataDamGates.Clear();
@@ -4363,6 +4587,9 @@ public partial class SlateWindow : Form
             var docCustomPreviews = doc.Objects
                 .OfType<GH_CustomPreviewComponent>()
                 .ToDictionary(c => c.InstanceGuid.ToString(), c => c);
+            var docCurvePreviews = doc.Objects
+                .Where(IsCurvePreview)
+                .ToDictionary(c => c.InstanceGuid.ToString(), c => (IGH_Component)c);
             var docParamViewers = doc.Objects
                 .OfType<GH_ParamViewer>()
                 .ToDictionary(p => p.InstanceGuid.ToString(), p => p);
@@ -4391,6 +4618,7 @@ public partial class SlateWindow : Form
             _geometryParams.Clear();
             _dataDams.Clear();
             _customPreviews.Clear();
+            _curvePreviews.Clear();
             _paramViewers.Clear();
             _pathMappers.Clear();
             _dataDamGates.Clear();
@@ -4537,6 +4765,7 @@ public partial class SlateWindow : Form
                             s["interval"]       = tr.Interval;
                             s["intervalString"] = tr.IntervalString;
                             s["lockTargets"]    = tr.LockTargets;
+                            s["paused"]         = tr.Locked;
                             s["name"]           = tr.NickName;
                         }
                         else { Log($"RestoreState: dropped {kind} id={id} — no matching live object in doc.Objects."); arr.RemoveAt(i); }
@@ -4616,6 +4845,22 @@ public partial class SlateWindow : Form
                             var (rHex, rLinked) = DescribePreviewColour(cpr);
                             s["colour"]       = rHex;
                             s["colourLinked"] = rLinked;
+                        }
+                        else if (docCurvePreviews.TryGetValue(id, out var cvr))
+                        {
+                            // The linetype list follows with the first poll
+                            // (PushCurvePreviewUpdates).
+                            _curvePreviews[id] = cvr;
+                            s["variant"] = "curve";
+                            s["name"]    = cvr.NickName;
+                            s["preview"] = !((IGH_PreviewObject)cvr).Hidden;
+                            s["enabled"] = !cvr.Locked;
+                            var (vHex, vLinked) = DescribeCurveColour(cvr);
+                            s["colour"]       = vHex;
+                            s["colourLinked"] = vLinked;
+                            var (vLt, vLtLinked, _) = DescribeCurveLinetype(cvr);
+                            s["linetype"]       = vLt;
+                            s["linetypeLinked"] = vLtLinked;
                         }
                         else { Log($"RestoreState: dropped {kind} id={id} - no matching live object in doc.Objects."); arr.RemoveAt(i); }
                     }

@@ -5,7 +5,7 @@
   import { dragTranslateYFor, rowDragOver, rowDragLeave, rowDrop } from './rowDrag.js'
   const dispatch = createEventDispatcher()
 
-  export let slider    = {}   // { id, name, interval, intervalString, lockTargets }
+  export let slider    = {}   // { id, name, interval, intervalString, lockTargets, paused }
   export let mode      = 'preview'
   export let selected  = false
   export let isFirst   = false
@@ -22,16 +22,17 @@
   }
 
   $: isManual = (slider.interval ?? -1000) < 0
+  // A cyclic trigger is either running or paused (the GH object disabled);
+  // the last button is its play/pause, as on the canvas. Manual: one update.
+  $: running = !isManual && !slider.paused
 
   // ── interval popup ───────────────────────────────────────────────────────────
   let popup = null   // { x, y } | null
   function openPopup(e) {
     const rect = e.currentTarget.getBoundingClientRect()
-    const w = 168, h = 260
-    popup = {
-      x: Math.min(rect.left, window.innerWidth  - w - 8),
-      y: Math.min(rect.bottom + 4, window.innerHeight - h - 8),
-    }
+    // Opens under the box at the box's width, like Dropdown.svelte;
+    // fitViewport keeps it inside the window.
+    popup = { x: rect.left, y: rect.bottom + 3, w: Math.max(rect.width, 150) }
   }
   function onPopupChange(e) {
     dispatch('change', { kind: 'interval', interval: e.detail.interval, intervalString: e.detail.intervalString })
@@ -104,8 +105,9 @@
        below) instead of sizing to its own text or spanning further right —
        otherwise the icons after it would shift between rows depending on how
        long each row's interval label is ("1 second" vs "----------"). -->
-  <button class="interval" on:click|stopPropagation={openPopup} title="Interval">
-    {slider.intervalString ?? '----------'}
+  <button class="interval" class:open={popup} on:click|stopPropagation={openPopup} title="Interval">
+    <span class="val">{slider.intervalString ?? '----------'}</span>
+    <svg class="chev" viewBox="0 0 8 8"><path d="M1 2.5 4 5.5 7 2.5" /></svg>
   </button>
 
   <!-- Merged trailing slot, same pattern as GeometryParamRow's icon-cluster
@@ -140,9 +142,15 @@
     </button>
 
     <!-- Lucide "play" icon (ISC license) — https://lucide.dev/icons/play -->
-    <button class="icon-btn play" on:click|stopPropagation={fire} title="Trigger update">
+    <!-- Lucide "play" / "pause" icons (ISC license) -->
+    <button class="icon-btn play" class:active={running} on:click|stopPropagation={fire}
+        title={isManual ? 'Trigger update' : running ? 'Running — click to pause' : 'Paused — click to run'}>
       <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="none">
-        <polygon points="6 3 20 12 6 21 6 3" />
+        {#if running}
+          <rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" />
+        {:else}
+          <polygon points="6 3 20 12 6 21 6 3" />
+        {/if}
       </svg>
     </button>
   </div>
@@ -153,7 +161,7 @@
 </div>
 
 {#if popup}
-  <TriggerIntervalPopup x={popup.x} y={popup.y} interval={slider.interval ?? -1000}
+  <TriggerIntervalPopup x={popup.x} y={popup.y} w={popup.w} interval={slider.interval ?? -1000}
       on:change={onPopupChange}
       on:close={() => popup = null}
   />
@@ -229,19 +237,26 @@
   .interval {
     height: 22px;
     margin-right: 8px;
-    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 0 8px;
     border-radius: 4px;
     border: 1px solid var(--grid);
     background: var(--grid);
-    color: rgba(var(--text-rgb), 0.65);
+    color: rgba(var(--text-rgb), 0.85);
     font-size: 10px;
     font-family: inherit;
     text-align: left;
     cursor: pointer;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    transition: border-color 0.15s;
   }
+  .interval.open, .interval.open:hover { border-color: var(--accent); }
+  .interval .val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .interval .chev { width: 8px; height: 8px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.6;
+                    stroke-linecap: round; stroke-linejoin: round; opacity: 0.55; transition: transform 0.14s; }
+  .interval.open .chev { transform: rotate(180deg); }
   .interval:hover { color: var(--text); border-color: var(--border); }
 
   .icon-cluster {

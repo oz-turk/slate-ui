@@ -2,11 +2,14 @@
   import ParamIcon from './ParamIcon.svelte'
   import { createEventDispatcher, onDestroy } from 'svelte'
   import ColourPickerPopup from './ColourPickerPopup.svelte'
-  import { draggingControl } from '../stores/uiState.js'
+  import Dropdown from './Dropdown.svelte'
+  import { draggingControl, hoverHint } from '../stores/uiState.js'
   import { dragTranslateYFor, rowDragOver, rowDragLeave, rowDrop } from './rowDrag.js'
   const dispatch = createEventDispatcher()
 
   export let slider    = {}   // { id, name, preview, render, enabled, filter, colour, colourLinked }
+                              // variant 'curve' (Custom Curve Preview): linetype, linetypeLinked,
+                              // linetypes instead of render/filter
   export let mode      = 'preview'
   export let selected  = false
   export let isFirst   = false
@@ -25,12 +28,50 @@
   // Preview / Render / Enabled mirror the native Custom Preview context menu
   // items one to one; each is a plain on/off patched locally and sent to C#.
   // Undefined (not yet pushed) reads as on, matching the native defaults.
+  $: isCurve   = slider.variant === 'curve'
   $: previewOn = slider.preview !== false
   $: renderOn  = slider.render  !== false
   $: enabledOn = slider.enabled !== false
   // Focus is Slate-only (no native counterpart): viewport tabs orbit around
   // the centre of every focused preview. Undefined reads as off.
   $: focusOn   = slider.focus === true
+  // Isolate is Slate-only too, and the eye button's third state: once a row
+  // in a workspace is isolated, that workspace's viewport tabs show only the
+  // isolated (and focused) previews. Rhino's own viewports are not affected.
+  $: isolateOn = slider.isolate === true && previewOn
+
+  // Click: Preview on/off as ever (and out of Isolate). Alt+click: Isolate
+  // on/off, turning Preview on first if it was off.
+  function onEyeClick(e) {
+    if (e.altKey) {
+      if (!previewOn) dispatch('change', { field: 'preview', value: true })
+      dispatch('change', { field: 'isolate', value: !isolateOn })
+      return
+    }
+    if (slider.isolate) dispatch('change', { field: 'isolate', value: false })
+    toggle('preview', previewOn)
+  }
+  // Focus has its own Isolate, the same way: once a row in a workspace has
+  // its focus isolated, that workspace's viewports orbit around those rows
+  // only, instead of every focused row of every workspace.
+  $: focusIsolateOn = slider.focusIsolate === true && focusOn
+  function onFocusClick(e) {
+    if (e.altKey) {
+      if (!focusOn) dispatch('change', { field: 'focus', value: true })
+      dispatch('change', { field: 'focusIsolate', value: !focusIsolateOn })
+      return
+    }
+    if (slider.focusIsolate) dispatch('change', { field: 'focusIsolate', value: false })
+    toggle('focus', focusOn)
+  }
+  $: focusTitle = focusIsolateOn
+    ? "Focus isolated — this workspace's viewports orbit around its isolated rows only. Alt+click: release, click: focus off"
+    : focusOn ? 'Focus on — viewport tabs orbit around this. Click to release, Alt+click to isolate in this workspace'
+              : 'Focus — make viewport tabs orbit around this preview. Alt+click: only in this workspace'
+  $: eyeTitle = isolateOn
+    ? "Isolated — this workspace's viewports show only isolated previews. Alt+click: release, click: hide"
+    : previewOn ? 'Preview on — click to hide in viewports, Alt+click to isolate in this workspace'
+                : 'Preview off — click to show in viewports, Alt+click to isolate in this workspace'
 
   function toggle(field, current) {
     dispatch('change', { field, value: !current })
@@ -50,7 +91,7 @@
        background-color: #2a2a2a;`
     : ''
   $: colourTitle = slider.colourLinked
-    ? 'Colour comes from the wire into the M input — change it there'
+    ? `Colour comes from the wire into the ${isCurve ? 'Colour' : 'M'} input — change it there`
     : slider.colour ? 'Colour — click to change' : 'No colour set — click to choose one'
 
   let popup = null   // { x, y } | null
@@ -69,6 +110,16 @@
   }
   function closePopup() { popup = null; releaseDrag() }
   onDestroy(releaseDrag)
+
+  // Curve variant: the linetype list is Continuous plus the Rhino document's
+  // linetypes. An empty input draws nothing, hence the "No linetype" entry.
+  $: linetypeOptions = slider.linetypes?.length ? slider.linetypes : (slider.linetype ? [slider.linetype] : ['Continuous'])
+  // dash = the linetype's own pattern as an SVG dasharray (from C#).
+  $: linetypeItems = linetypeOptions.map(n => ({ value: n, label: n, dash: slider.linetypeDashes?.[n] ?? '' }))
+  $: linetypeTitle = slider.linetypeLinked
+    ? 'Linetype comes from the wire into the Linetype input — change it there'
+    : slider.linetype ? 'Linetype — from the Rhino document\'s linetypes'
+                      : 'No linetype set — the curves are not drawn until one is chosen'
 
   // Filter is text: commit on Enter / blur only (not per keystroke), so a
   // half-typed pattern never briefly hides the geometry in some viewport.
@@ -124,8 +175,10 @@
        tabs orbit around the centre of every focused preview (Lucide "crosshair",
        ISC license). -->
   <span class="gutter">
-    <button class="icon-btn" class:active={focusOn} on:click|stopPropagation={() => toggle('focus', focusOn)}
-        title={focusOn ? 'Focus on — viewport tabs orbit around this, click to release' : 'Focus — make viewport tabs orbit around this preview'}>
+    <button class="icon-btn" class:active={focusOn} class:isolate={focusIsolateOn} on:click|stopPropagation={onFocusClick}
+        on:mouseenter={() => hoverHint.set('Click: focus on/off  ·  Alt+click: isolate focus in this workspace (its viewports orbit around isolated rows only)')}
+        on:mouseleave={() => hoverHint.set(null)}
+        title={focusTitle}>
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="10" />
         <line x1="22" x2="18" y1="12" y2="12" /><line x1="6" x2="2" y1="12" y2="12" />
@@ -136,6 +189,16 @@
 
   <!-- Viewport Filter: wildcard pattern matched against viewport names
        (empty or * = every viewport), same field as the native menu's text box. -->
+  {#if isCurve}
+    <!-- Custom Curve Preview has no viewport filter; its own setting is the linetype. -->
+    <!-- svelte-ignore a11y-no-static-element-interactions -->
+    <!-- svelte-ignore a11y-click-events-have-key-events -->
+    <div class="linetype" on:click|stopPropagation>
+      <Dropdown items={linetypeItems} value={slider.linetype || null} disabled={slider.linetypeLinked}
+          placeholder="No linetype" title={linetypeTitle}
+          on:change={e => dispatch('change', { field: 'linetype', value: e.detail })} />
+    </div>
+  {:else}
   <input class="filter" type="text" spellcheck="false"
       placeholder="All viewports"
       title="Viewport filter — wildcard pattern matched against viewport names (e.g. Perspective, Top, P*). Empty = every viewport."
@@ -144,6 +207,7 @@
       on:blur={commitFilter}
       on:keydown={onFilterKey}
       on:click|stopPropagation />
+  {/if}
 
   <div class="icon-cluster">
     <!-- Colour: same box as the buttons beside it; opens the colour picker. -->
@@ -151,8 +215,10 @@
         style={swatchStyle} title={colourTitle} on:click|stopPropagation={openPopup}></button>
 
     <!-- Preview: viewport drawing on/off (Lucide "eye"/"eye-off", ISC license) -->
-    <button class="icon-btn" class:active={previewOn} on:click|stopPropagation={() => toggle('preview', previewOn)}
-        title={previewOn ? 'Preview on — click to hide in viewports' : 'Preview off — click to show in viewports'}>
+    <button class="icon-btn" class:active={previewOn} class:isolate={isolateOn} on:click|stopPropagation={onEyeClick}
+        on:mouseenter={() => hoverHint.set('Click: preview on/off  ·  Alt+click: isolate in this workspace (its viewports show only isolated previews)')}
+        on:mouseleave={() => hoverHint.set(null)}
+        title={eyeTitle}>
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         {#if previewOn}
           <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z" />
@@ -166,7 +232,9 @@
       </svg>
     </button>
 
-    <!-- Render: include in Rendered/Raytraced display and renders (Lucide "camera"/"camera-off", ISC license) -->
+    <!-- Render: include in Rendered/Raytraced display and renders (Lucide "camera"/"camera-off", ISC license).
+         Custom Curve Preview has no such flag. -->
+    {#if !isCurve}
     <button class="icon-btn" class:active={renderOn} on:click|stopPropagation={() => toggle('render', renderOn)}
         title={renderOn ? 'Render on — included in renders, click to exclude' : 'Render off — excluded from renders, click to include'}>
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -181,12 +249,17 @@
         {/if}
       </svg>
     </button>
+    {:else}
+    <!-- Empty slot the size of the Render button, so Bake and Enabled sit
+         under the same buttons of a Custom Preview row. -->
+    <span class="slot"></span>
+    {/if}
 
     <!-- Bake: opens GH's own "Bake..." dialog (layer picker) for this component. Unlike
          a plain param bake it also bakes each item's material. Same Lucide "egg-fried" icon
          (ISC license) as the geometry param's bake button (GeometryParamRow.svelte). -->
     <button class="icon-btn action" on:click|stopPropagation={() => dispatch('change', { field: 'bake' })}
-        title="Bake… — bakes the previewed geometry with its materials">
+        title={isCurve ? 'Bake… — bakes the curves with their linetype and colour' : 'Bake… — bakes the previewed geometry with its materials'}>
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="11.5" cy="12.5" r="3.5" />
         <path d="M3 8c0-3.5 2.5-6 6.5-6 5 0 4.83 3 7.5 5s5 2 5 6c0 4.5-2.5 6.5-7 6.5-2.5 0-2.5 2.5-6 2.5s-7-2-7-5.5c0-3 1.5-3 1.5-5C3.5 10 3 9 3 8Z" />
@@ -209,7 +282,7 @@
 </div>
 
 {#if popup}
-  <ColourPickerPopup x={popup.x} y={popup.y} hex={slider.colour ?? '#c80000ff'}
+  <ColourPickerPopup x={popup.x} y={popup.y} hex={slider.colour ?? (isCurve ? '#000000ff' : '#c80000ff')}
       on:change={e => dispatch('change', { field: 'colour', value: e.detail })}
       on:close={closePopup}
   />
@@ -288,6 +361,7 @@
     outline: none;
     box-sizing: border-box;
   }
+  .linetype { min-width: 0; margin-right: 8px; --dd-h: 22px; --dd-fs: 10px; }
   .filter::placeholder { color: rgba(var(--text-rgb), 0.36); }
   .filter:hover { border-color: var(--border); }
   .filter:focus { border-color: var(--accent); }
@@ -313,11 +387,16 @@
     flex-shrink: 0;
     padding: 0;
   }
+  .slot { width: 22px; height: 22px; flex-shrink: 0; }
   .icon-btn.active { background: rgba(var(--accent-rgb), 0.4); border-color: var(--accent); color: var(--text); }
   .icon-btn:hover  { color: var(--text); border-color: var(--border); }
   .icon-btn:not(.active):hover { color: var(--text); }
   .icon-btn.active:hover { border-color: var(--accent); }
   .icon-btn:active { transform: scale(0.92); }
+  /* Isolate: solid accent, so it can't be taken for plain "on". Same icon as
+     "on", drawn heavier. */
+  .icon-btn.isolate, .icon-btn.isolate:hover { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  .icon-btn.isolate svg { stroke-width: 2.6; }
   .icon-btn.swatch.empty  { background: transparent; border-style: dashed; border-color: var(--border); }
   .icon-btn.swatch.linked { cursor: default; }
   .icon-btn.swatch.linked:active { transform: none; }
