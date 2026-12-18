@@ -698,7 +698,52 @@ export function extractSlidersByIds(tab, idSet) {
 // from one pane/tab to another pane/tab — pane/tab may live in different
 // workspaces (see moveBetweenWorkspaces) when the user switched workspace
 // mid-drag via WorkspaceTabs.
-export function moveCrossPaneItem(fromWorkspaceId, fromPaneId, fromTabId, itemIds, itemType, toWorkspaceId, toPaneId, toTabId) {
+//
+// target (optional) is where in the destination tab the drop landed, the same
+// three things a same-pane drag works from:
+//   { id, pos: 'before' | 'after', groupId }  beside row/group `id`, inside
+//                                             group `groupId` (null = top level)
+//   { id, pos: 'nest' }                       into group `id`, at its end
+// Without one (drop on empty space or on a tab button), or when `id` is no
+// longer there, the items go to the end of the tab as before.
+function placeAtTarget(container, targetId, pos, items, itemType) {
+  const ordered = orderedItems(container)
+  const idx = ordered.findIndex(it => it.id === targetId)
+  let placed
+  if (idx < 0) placed = withAppendedPositions(container, items)
+  else {
+    const before = pos === 'after' ? ordered[idx] : ordered[idx - 1]
+    const after  = pos === 'after' ? ordered[idx + 1] : ordered[idx]
+    let p = before?.pos ?? null
+    placed = items.map(it => { p = posBetween(p, after?.pos ?? null); return { ...it, pos: p } })
+  }
+  return itemType === 'slider'
+    ? { ...container, sliders: [...container.sliders, ...placed] }
+    : { ...container, groups: [...(container.groups ?? []), ...placed] }
+}
+// Applies fn to the group with this id, at any depth; `hit.found` reports
+// whether it exists.
+function mapGroupById(groups, id, fn, hit) {
+  return (groups ?? []).map(g => {
+    if (g.id === id) { hit.found = true; return fn(g) }
+    return { ...g, groups: mapGroupById(g.groups, id, fn, hit) }
+  })
+}
+function insertAtTarget(tab, items, itemType, target) {
+  const append = c => placeAtTarget(c, null, 'after', items, itemType)
+  if (!target) return append(tab)
+  const hit = { found: false }
+  if (target.pos === 'nest') {
+    const groups = mapGroupById(tab.groups, target.id, append, hit)
+    return hit.found ? { ...tab, groups } : append(tab)
+  }
+  const place = c => placeAtTarget(c, target.id, target.pos, items, itemType)
+  if (!target.groupId) return place(tab)
+  const groups = mapGroupById(tab.groups, target.groupId, place, hit)
+  return hit.found ? { ...tab, groups } : append(tab)
+}
+
+export function moveCrossPaneItem(fromWorkspaceId, fromPaneId, fromTabId, itemIds, itemType, toWorkspaceId, toPaneId, toTabId, target = null) {
   moveBetweenWorkspaces(fromWorkspaceId, toWorkspaceId,
     l => {
       let items = []
@@ -726,10 +771,7 @@ export function moveCrossPaneItem(fromWorkspaceId, fromPaneId, fromTabId, itemId
         if (n.type === 'split') return { ...n, a: insert(n.a), b: insert(n.b) }
         if (n.paneId !== toPaneId) return n
         return { ...n, tabs: n.tabs.map(t => {
-          if (t.id !== toTabId) return t
-          const placed = withAppendedPositions(t, items)
-          if (itemType === 'slider') return { ...t, sliders: [...t.sliders, ...placed] }
-          return { ...t, groups: [...t.groups, ...placed] }
+          return t.id !== toTabId ? t : insertAtTarget(t, items, itemType, target)
         })}
       }
       return insert(l)

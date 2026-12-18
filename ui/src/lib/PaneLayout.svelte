@@ -6,7 +6,13 @@
 </script>
 
 {#if node.type === 'leaf'}
-  <Pane paneId={node.paneId} />
+  <!-- Keyed: one Pane instance is one pane. Unkeyed, switching workspace handed
+       the instance at the same place in the tree a new paneId and kept its
+       local state, so a drag that began in it (activeDrag) looked like the
+       target pane's own drag and the drop was thrown away. -->
+  {#key node.paneId}
+    <Pane paneId={node.paneId} />
+  {/key}
 {:else}
   <div class="split split-{node.dir}">
     <div class="child" style="flex: 0 1 {node.sizeA ?? 260}px">

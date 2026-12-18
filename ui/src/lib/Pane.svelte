@@ -23,7 +23,7 @@
   import { suppressDuring } from '../stores/history.js'
   import { PANE_PATTERNS, PANE_PATTERN_DEFAULTS } from './panePatterns.js'
   import { compositeOverOpaque } from './colorUtils.js'
-  import { layout, activeWorkspaceId, updatePane, findLeaf, newTabId, splitPane, splitPaneSpanning, newSplitId, setSplitSize, collapsePane, findNeighborPane, moveCrossPaneItem, extractSlidersByIds, orderedItems, posBetween, posAppend, withAppendedPositions, reorderTabTopLevel, removeAllBySourceId, countBySourceId, focusedPreviewIds, workspaces } from '../stores/layout.js'
+  import { layout, activeWorkspaceId, updatePane, findLeaf, newTabId, splitPane, splitPaneSpanning, newSplitId, setSplitSize, collapsePane, findNeighborPane, moveCrossPaneItem, extractSlidersByIds, orderedItems, posBetween, posAppend, withAppendedPositions, reorderTabTopLevel, removeAllBySourceId, countBySourceId, focusedPreviewIds, workspaces, syncControl } from '../stores/layout.js'
   import { tabDrag, itemDrag } from '../stores/dragState.js'
   import { computeAlignedSnapTargets, snapRaw } from './splitSnap.js'
   import { mode, deleteRequest, captureRequest, clearSelectionTick, groupSelectionTick, hoverHint, theme, strataAvailable } from '../stores/uiState.js'
@@ -256,6 +256,28 @@
   let dropTarget    = null
   let lastReorderKey = null  // dedupe key so hovering the same slider-row spot doesn't re-splice every event
   let reorderRaf      = null // pending rAF for the deferred live reorder (see setDropTarget)
+  // Live reorders wait this long after the previous one: the rows' flip
+  // animation (150 ms, see animate:flip below and in GroupSection) plus a frame.
+  const REORDER_SETTLE_MS = 170
+  let reorderSettleUntil = 0
+  // Where a drag from another pane/workspace is pointing in this pane:
+  // { type: 'slider-row' | 'group-header', id, pos, groupId } | null.
+  let crossTarget = null
+  $: if (!$itemDrag) crossTarget = null
+  // The mark for it: a line above/below the row or group, or a frame around
+  // the group header the item will go into. Pane-local px (the pane is the
+  // positioned ancestor), measured from the DOM since rows live at any depth.
+  $: crossMark = crossTarget && paneEl ? measureCrossMark(crossTarget) : null
+  function measureCrossMark(t) {
+    const el = paneEl.querySelector(t.type === 'slider-row'
+      ? `[data-slider-id="${CSS.escape(t.id)}"]`
+      : `[data-group-id="${CSS.escape(t.id)}"] > .group-header`)
+    if (!el) return null
+    const r = el.getBoundingClientRect(), p = paneEl.getBoundingClientRect()
+    const left = r.left - p.left - paneEl.clientLeft, top = r.top - p.top - paneEl.clientTop
+    if (t.pos === 'nest') return { nest: true, left, top, width: r.width, height: r.height }
+    return { nest: false, left, top: (t.pos === 'after' ? top + r.height : top) - 1, width: r.width, height: 2 }
+  }
 
   // ── tab drag (cross-pane) drop state ─────────────────────────────────────────
   let headerEl
@@ -900,13 +922,25 @@
     itemDrag.set({ type, id, ids, fromPaneId: paneId, fromTabId, fromGroupId, fromWorkspaceId: get(activeWorkspaceId) })
   }
   function endDrag() {
-    activeDrag = null; dropTarget = null; itemDrag.set(null); lastReorderKey = null
+    activeDrag = null; dropTarget = null; itemDrag.set(null); lastReorderKey = null; reorderSettleUntil = 0
     if (reorderRaf) { cancelAnimationFrame(reorderRaf); reorderRaf = null }
   }
   function setDropTarget(type, id, pos = null, groupId = null) {
-    if (!activeDrag) return
+    if (!activeDrag) {
+      // A drag that started in another pane (or workspace): nothing to
+      // reorder live here, the item isn't in this pane yet. The spot is
+      // remembered for the drop (see dropItemOnTab) and marked (crossMark).
+      if (type !== 'tab' && $itemDrag && $itemDrag.fromPaneId !== paneId) crossTarget = { type, id, pos, groupId }
+      return
+    }
     dropTarget = { type, id, pos, groupId }
     if (type === 'slider-row' && activeDrag.type === 'slider') {
+      // Rows are still sliding to their places after the last reorder: what
+      // sits under a pointer that hasn't moved is, for those 150 ms, not the
+      // row the user aimed at. Acting on it moved the dragged row a second
+      // time (dropped one below the target when it came from outside the
+      // group). Nothing is recorded, so the next dragover asks again.
+      if (performance.now() < reorderSettleUntil) return
       const key = `${id}:${pos}:${groupId}`
       if (key !== lastReorderKey) {
         lastReorderKey = key
@@ -917,7 +951,9 @@
         if (reorderRaf) cancelAnimationFrame(reorderRaf)
         reorderRaf = requestAnimationFrame(() => {
           reorderRaf = null
-          if (activeDrag) liveReorderSlider(id, groupId, pos)
+          if (!activeDrag) return
+          liveReorderSlider(id, groupId, pos)
+          reorderSettleUntil = performance.now() + REORDER_SETTLE_MS
         })
       }
     } else if (activeDrag.type === 'group' && (type === 'slider-row' || (type === 'group-header' && pos !== 'nest'))) {
@@ -937,6 +973,7 @@
   }
   function clearDropTarget(type, id) {
     if (dropTarget?.type === type && dropTarget.id === id) dropTarget = null
+    if (crossTarget?.type === type && crossTarget.id === id) crossTarget = null
   }
 
   function executeDrop(type, id, pos, groupId = null) {
@@ -1532,7 +1569,7 @@
       return
     }
     if ($itemDrag && $itemDrag.fromPaneId !== paneId && activeTabId) {
-      dropItemOnTab(activeTabId)
+      dropItemOnTab(activeTabId, true)
       return
     }
     edgeZone = null
@@ -1546,7 +1583,9 @@
   let itemDropTabId = null   // tab id currently highlighted while a cross-pane item drag hovers this pane's TabBar
   $: if (!$itemDrag) itemDropTabId = null
 
-  function dropItemOnTab(tabId) {
+  // atPointer: the drop landed on the pane's content (not on a tab button),
+  // so the row/group the pointer was on (crossTarget) says where it goes.
+  function dropItemOnTab(tabId, atPointer = false) {
     if (!$itemDrag || $itemDrag.fromPaneId === paneId) return
     const dropTab = tabs.find(t => t.id === tabId)
     if (dropTab?.viewport || dropTab?.strata) {
@@ -1555,7 +1594,8 @@
       return
     }
     const { type, id, ids, fromPaneId: fp, fromTabId: ft, fromWorkspaceId } = $itemDrag
-    moveCrossPaneItem(fromWorkspaceId ?? get(activeWorkspaceId), fp, ft, ids ?? [id], type, get(activeWorkspaceId), paneId, tabId)
+    const target = atPointer && crossTarget ? { id: crossTarget.id, pos: crossTarget.pos, groupId: crossTarget.groupId } : null
+    moveCrossPaneItem(fromWorkspaceId ?? get(activeWorkspaceId), fp, ft, ids ?? [id], type, get(activeWorkspaceId), paneId, tabId, target)
     itemDrag.set(null)
     itemDragHover = false
     itemDropTabId = null
@@ -1743,8 +1783,13 @@
   </section>
 
   <!-- cross-pane item drag overlay (only when hovering) -->
-  {#if itemDragHover}
+  {#if itemDragHover && !crossMark}
     <div class="drop-overlay zone-center"></div>
+  {/if}
+  <!-- ...or, over a row or a group, the exact spot it will land on -->
+  {#if crossMark}
+    <div class="cross-mark" class:nest={crossMark.nest}
+      style="left: {crossMark.left}px; top: {crossMark.top}px; width: {crossMark.width}px; height: {crossMark.height}px"></div>
   {/if}
 
   <!-- cross-pane tab drop overlay -->
@@ -1842,6 +1887,19 @@
   .drop-target .drop-overlay  { border-color: rgba(var(--accent-rgb), 0.27); }
   .zone-center .drop-overlay,
   .drop-overlay.zone-center   { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.07); }
+
+  .cross-mark {
+    position: absolute;
+    pointer-events: none;
+    z-index: 15;
+    background: var(--accent);
+    border-radius: 1px;
+  }
+  .cross-mark.nest {
+    background: rgba(var(--accent-rgb), 0.12);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    border-radius: 3px;
+  }
 
   .split-preview {
     position: absolute;
