@@ -79,6 +79,8 @@ public partial class SlateWindow : Form
     // edge-detected so a held key doesn't repeat-fire every 30ms.
     const int VK_C = 0x43, VK_X = 0x58, VK_G = 0x47;
     private bool _cHeld, _xHeld, _gHeld;
+    const int VK_SPACE = 0x20, VK_CONTROL = 0x11;
+    private bool _spaceHeld;
 
     // Icons are cached per (theme, fill colour): the fill follows the user's
     // accent (Settings > Accent), sent from JS as "accent_changed". null = the
@@ -2649,6 +2651,16 @@ public partial class SlateWindow : Form
             if (cDown && !_cHeld && mouseOverWindow) PostToJs(SlateEvent.CaptureHotkey());
             if (xDown && !_xHeld && mouseOverWindow) PostToJs(SlateEvent.DeleteHotkey());
             if (gDown && !_gHeld && mouseOverWindow) PostToJs(SlateEvent.GroupHotkey());
+            // Ctrl+Space: maximize/restore the pane under the cursor. Polled
+            // only (no DOM path): over a native viewport the WebView sees
+            // neither the key nor the pointer, so the position goes with it.
+            bool spaceDown = (GetAsyncKeyState(VK_SPACE) & 0x8000) != 0;
+            if (spaceDown && !_spaceHeld && mouseOverWindow && (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0)
+            {
+                var p = _webView.PointToClient(Cursor.Position);
+                PostToJs(SlateEvent.MaximizeHotkey(p.X, p.Y));
+            }
+            _spaceHeld = spaceDown;
             _cHeld = cDown;
             _xHeld = xDown;
             _gHeld = gDown;

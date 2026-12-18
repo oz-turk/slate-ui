@@ -218,6 +218,11 @@ public static class SlateEvent
     public static string GroupHotkey() =>
         JsonSerializer.Serialize(new { type = "group_hotkey" });
 
+    // Ctrl+Space: maximize/restore the pane under the cursor. x/y are the
+    // cursor in device px from the WebView's client origin.
+    public static string MaximizeHotkey(int x, int y) =>
+        JsonSerializer.Serialize(new { type = "maximize_hotkey", x, y });
+
     public static string Cleared() =>
         JsonSerializer.Serialize(new { type = "cleared" });
 

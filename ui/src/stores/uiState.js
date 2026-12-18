@@ -128,6 +128,10 @@ export const ctrlHeld = writable(false)
 // button or Escape (see App.svelte).
 export const fullscreenTreeId = writable(null)
 
+// Id of the pane temporarily filling the whole layout area (Ctrl+Space over
+// it; Ctrl+Space again restores). View state only: not saved, not in undo.
+export const maximizedPaneId = writable(null)
+
 // SplitIds currently moving together as an aligned-edge group drag — each
 // divider is a separate component instance (they can belong to completely
 // unrelated split subtrees), so this is how the one under the pointer tells

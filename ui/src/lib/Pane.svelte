@@ -1,4 +1,5 @@
 <script>
+  import { onDestroy } from 'svelte'
   import TabBar       from './TabBar.svelte'
   import SliderRow    from './SliderRow.svelte'
   import ToggleRow    from './ToggleRow.svelte'
@@ -28,7 +29,7 @@
   import { computeAlignedSnapTargets, snapRaw } from './splitSnap.js'
   import { mode, deleteRequest, captureRequest, clearSelectionTick, groupSelectionTick, hoverHint, theme, strataAvailable } from '../stores/uiState.js'
   import { postToCs, postStateSnapshot } from './ipc.js'
-  import { showParamIcons } from '../stores/uiState.js'
+  import { showParamIcons, maximizedPaneId } from '../stores/uiState.js'
   import { get } from 'svelte/store'
   import { flipTranslate as flip } from './flipTranslate.js'
   import { cubicOut } from 'svelte/easing'
@@ -1604,6 +1605,11 @@
 
   $: canDragTabs        = true
   $: isDraggingTab      = $tabDrag !== null
+  $: isMaximized = $maximizedPaneId === paneId
+  // Pane gone (workspace switch, closed, merged): don't leave a stale id
+  // hiding every viewport behind a pane that no longer exists.
+  onDestroy(() => { if (get(maximizedPaneId) === paneId) maximizedPaneId.set(null) })
+
   $: isDropTarget       = isDraggingTab && $tabDrag?.fromPaneId !== paneId
   $: crossPaneItemDrag  = $itemDrag !== null && $itemDrag.fromPaneId !== paneId
 </script>
@@ -1615,12 +1621,13 @@
   bind:this={paneEl}
   style="border: 1px solid {edgeTint}{paneStyleCss}{vpBgCss}"
   class:drop-target={isDropTarget || itemDragHover}
+  class:maximized={isMaximized}
   on:dragover={onPaneDragOver}
   on:dragleave={onPaneDragLeave}
   on:drop={onPaneDrop}
   on:contextmenu={onPaneContextMenu}
 >
-  {#if $mode === 'edit'}
+  {#if $mode === 'edit' && !isMaximized}
     <CornerHandle corner="tl" on:preview={e => onCornerPreview(e.detail)} on:commit={e => onCornerCommit(e.detail)} />
     <CornerHandle corner="tr" on:preview={e => onCornerPreview(e.detail)} on:commit={e => onCornerCommit(e.detail)} />
     <CornerHandle corner="bl" on:preview={e => onCornerPreview(e.detail)} on:commit={e => onCornerCommit(e.detail)} />
@@ -1848,6 +1855,16 @@
        var — see edgeTint's comment above) */
     background-image: var(--pane-pattern-image-override, none);
     background-size: var(--pane-pattern-size-override, auto);
+  }
+  /* Ctrl+Space: fills App's .layout-root (the containing block; the insets
+     repeat its padding). The pane stays mounted where it is in the tree, so
+     a viewport tab keeps its native control and just follows the new rect. */
+  .pane.maximized {
+    position: absolute;
+    inset: 0 3px 3px 3px;
+    width: auto;
+    height: auto;
+    z-index: 30;
   }
 
   header {

@@ -12,7 +12,7 @@
     updatePane, syncControl, removeAllBySourceId, clearAllWorkspaces, resetToDefault, makeLeaf, setActiveWorkspace,
     posAppend, applyWindowEdgeResize, orderedItems, MIN_PANE_SIZE
   } from './stores/layout.js'
-  import { ACCENTS, accent, iconCatalog, mode, pinned, theme, deleteRequest, captureRequest, settingsOpen, clearSelectionTick, groupSelectionTick, hoverHint, draggingControl, altHeld, ctrlHeld, fullscreenTreeId, paramViewerItemsCache, allowMultipleCaptures, showParamIcons, iconKeys, iconImages, docStatus, saveFlash, strataAvailable, strataStatus, strataAnalysis, strataActivity } from './stores/uiState.js'
+  import { ACCENTS, accent, iconCatalog, mode, pinned, theme, deleteRequest, captureRequest, settingsOpen, clearSelectionTick, groupSelectionTick, hoverHint, draggingControl, altHeld, ctrlHeld, fullscreenTreeId, maximizedPaneId, paramViewerItemsCache, allowMultipleCaptures, showParamIcons, iconKeys, iconImages, docStatus, saveFlash, strataAvailable, strataStatus, strataAnalysis, strataActivity } from './stores/uiState.js'
   import { undo, suppressDuring, asResizeChange, asSyncChange } from './stores/history.js'
   import { postToCs, postStateSnapshot, saveDocument } from './lib/ipc.js'
   import { scenes, activeSceneId } from './stores/sceneStore.js'
@@ -215,6 +215,15 @@
     if (paneEl) captureRequest.set({ paneId: paneEl.dataset.paneId, groupId: groupEl?.dataset.groupId ?? null })
   }
 
+  // Ctrl+Space: the pane under the pointer fills the layout area; pressed
+  // again (anywhere) it goes back. Fired only by the C# host's poll (see
+  // maximize_hotkey in handleMessage), in both edit and preview mode.
+  function toggleMaximize(x, y) {
+    if (get(maximizedPaneId) !== null) { maximizedPaneId.set(null); return }
+    const paneEl = document.elementFromPoint(x, y)?.closest('[data-pane-id]')
+    if (paneEl) maximizedPaneId.set(paneEl.dataset.paneId)
+  }
+
   // altHeld drives the faint highlight on corner-handles (see
   // CornerHandle.svelte) so the user sees what an Alt+corner drag would
   // grab before they start dragging — only the 4 corners light up, not the
@@ -277,6 +286,10 @@
     }
 
     function onKeydown(e) {
+      // Ctrl+Space belongs to the host's maximize hotkey; keep it from also
+      // pressing a focused button or typing a space.
+      if ((e.ctrlKey || e.metaKey) && e.code === 'Space') { e.preventDefault(); return }
+
       // Ctrl+S saves the .gh even from inside a text field; blurring first
       // commits the field's edit so it is part of what gets saved.
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
@@ -593,6 +606,13 @@
     // widget with allowMultipleCaptures on, a possible second row on delete.
     const hostHotkey = msg.type === 'capture_hotkey' || msg.type === 'delete_hotkey' || msg.type === 'group_hotkey'
     if (hostHotkey && document.hasFocus()) return
+    // Ctrl+Space, host-only (not gated on focus above): the pointer position
+    // comes with it in device px, because over a native viewport the WebView
+    // gets neither the key nor pointermove.
+    if (msg.type === 'maximize_hotkey') {
+      const dpr = window.devicePixelRatio
+      toggleMaximize(msg.x / dpr, msg.y / dpr)
+    }
     if (msg.type === 'capture_hotkey') triggerCapture()
     if (msg.type === 'delete_hotkey')  triggerDelete()
     // Same poll again for 'g' — no mouse-position resolution needed (it acts
@@ -981,6 +1001,7 @@
   }
 
   .layout-root {
+    position: relative;   /* containing block for a maximized pane (Pane.svelte) */
     flex: 1;
     overflow: hidden;
     display: flex;

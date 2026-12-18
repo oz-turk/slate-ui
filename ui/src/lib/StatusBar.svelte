@@ -87,6 +87,10 @@
         <span class="kbd">Ctrl</span> + 1-9
         Switch workspace
       </span>
+      <span class="hint-item">
+        <span class="kbd">Ctrl</span> + <span class="kbd">Space</span>
+        Maximize pane
+      </span>
     {:else if $hoverHint}
       <span class="hint-item">{$hoverHint}</span>
     {:else if $mode === 'edit'}

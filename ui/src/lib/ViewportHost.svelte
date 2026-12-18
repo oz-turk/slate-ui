@@ -8,6 +8,7 @@
   import { onMount, onDestroy, createEventDispatcher } from 'svelte'
   import { postToCs } from './ipc.js'
   import { tabDrag, itemDrag } from '../stores/dragState.js'
+  import { maximizedPaneId } from '../stores/uiState.js'
   import ContextMenu from './ContextMenu.svelte'
 
   export let id
@@ -75,7 +76,11 @@
       const { r, cuts } = m
       lastRect = r
       const w = r.right - r.left, h = r.bottom - r.top
-      const blocked = $tabDrag !== null || $itemDrag !== null
+      // Another pane is maximized over this one: the native control would
+      // still sit on top of it, so hide it until that pane is restored.
+      const covered = $maximizedPaneId !== null
+        && el.closest('[data-pane-id]')?.dataset.paneId !== $maximizedPaneId
+      const blocked = covered || $tabDrag !== null || $itemDrag !== null
         || document.querySelector(RESIZE_SELECTOR) !== null
       const visible = !blocked && w > 1 && h > 1
       const dpr = window.devicePixelRatio
