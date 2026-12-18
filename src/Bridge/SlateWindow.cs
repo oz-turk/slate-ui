@@ -1424,7 +1424,13 @@ public partial class SlateWindow : Form
                     win.ZoomViewportsToFocus(extentsIfNone: false);
                 }
             }
-            else ApplyLatestValues();
+            else
+            {
+                // Show this solve in Slate's own viewports before the next
+                // queued values expire the document again.
+                win.PaintViewportsBetweenSolves();
+                ApplyLatestValues();
+            }
             PushSliderNameUpdates();
             PushSliderRangeUpdates();
             PushSliderValueUpdates();
@@ -2224,8 +2230,14 @@ public partial class SlateWindow : Form
         {
             if (win._mdSliders.TryGetValue(kv.Key, out var md))
             {
-                // X/Y have no setter — Value (Point3d) is the write path; keep Z.
-                md.Value = new Rhino.Geometry.Point3d(kv.Value.X, kv.Value.Y, md.Z);
+                // X/Y have no setter — Value (Point3d) is the write path, but
+                // Value is normalized (0..1 within X/Y/ZInterval) while X/Y are
+                // real units: X == XInterval.ParameterAt(Value.X). The UI sends
+                // real units, so normalize before writing; keep Z as-is.
+                md.Value = new Rhino.Geometry.Point3d(
+                    md.XInterval.NormalizedParameterAt(kv.Value.X),
+                    md.YInterval.NormalizedParameterAt(kv.Value.Y),
+                    md.Value.Z);
                 md.ExpireSolution(false);
             }
         }

@@ -551,6 +551,22 @@ public partial class SlateWindow
             if (vc.Visible && !vc.IsDisposed) vc.Refresh();
     }
 
+    // SolutionEnd with more values already queued (a drag in progress): paint
+    // the solve that just finished BEFORE the next values are applied. Applying
+    // them expires the downstream components again, so FlushHeldViewportPaint
+    // (which runs after) always found GH "mid-solve" and kept holding: during a
+    // continuous drag the view stood still until the drag paused or the
+    // MaxPaintHoldMs cap ran out. Here the document is fully solved, so this
+    // frame is a whole one.
+    internal void PaintViewportsBetweenSolves()
+    {
+        if (_viewports.Count == 0 || IsDisposed || GhMidSolve()) return;
+        _viewportPaintHeld = false;
+        _paintHoldSince = DateTime.MinValue;
+        foreach (var vc in _viewports.Values)
+            if (vc.Visible && !vc.IsDisposed) vc.Refresh();
+    }
+
     private void DisposeViewports()
     {
         if (_viewportRedrawHooked) DisplayPipeline.DrawForeground -= OnAnyViewportDrawForeground;
