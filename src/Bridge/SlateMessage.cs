@@ -57,11 +57,11 @@ public static class SlateEvent
     // Native "Custom Preview" (GH_CustomPreviewComponent): four independent
     // native properties - preview (!Hidden), render (IncludeInRender),
     // enabled (!Locked) and the viewport name filter.
-    public static string CustomPreviewAdded(string tabId, string id, string name, bool preview, bool render, bool enabled, string filter, string? groupId = null) =>
-        JsonSerializer.Serialize(new { type = "customPreview_added", tabId, id, name, preview, render, enabled, filter, groupId });
+    public static string CustomPreviewAdded(string tabId, string id, string name, bool preview, bool render, bool enabled, string filter, string? colour, bool colourLinked, string? groupId = null) =>
+        JsonSerializer.Serialize(new { type = "customPreview_added", tabId, id, name, preview, render, enabled, filter, colour, colourLinked, groupId });
 
-    public static string CustomPreviewUpdated(string id, string name, bool preview, bool render, bool enabled, string filter) =>
-        JsonSerializer.Serialize(new { type = "customPreview_update", id, name, preview, render, enabled, filter });
+    public static string CustomPreviewUpdated(string id, string name, bool preview, bool render, bool enabled, string filter, string? colour, bool colourLinked) =>
+        JsonSerializer.Serialize(new { type = "customPreview_update", id, name, preview, render, enabled, filter, colour, colourLinked });
 
     // Native "Data Dam" (Grasshopper.Kernel.Components.GH_DataDamComponent) —
     // unlike GH_Timer this is a genuine data-carrying GH_Component, but it's

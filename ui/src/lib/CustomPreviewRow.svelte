@@ -1,10 +1,12 @@
 <script>
   import ParamIcon from './ParamIcon.svelte'
-  import { createEventDispatcher } from 'svelte'
+  import { createEventDispatcher, onDestroy } from 'svelte'
+  import ColourPickerPopup from './ColourPickerPopup.svelte'
+  import { draggingControl } from '../stores/uiState.js'
   import { dragTranslateYFor, rowDragOver, rowDragLeave, rowDrop } from './rowDrag.js'
   const dispatch = createEventDispatcher()
 
-  export let slider    = {}   // { id, name, preview, render, enabled, filter }
+  export let slider    = {}   // { id, name, preview, render, enabled, filter, colour, colourLinked }
   export let mode      = 'preview'
   export let selected  = false
   export let isFirst   = false
@@ -33,6 +35,40 @@
   function toggle(field, current) {
     dispatch('change', { field, value: !current })
   }
+
+  // Colour: the material in the component's M input (it has no colour
+  // property of its own). colour = "#rrggbbaa" | null (M empty);
+  // colourLinked = M is wired, so the colour is shown but can't be set here.
+  const CHECKER = `linear-gradient(45deg, #4a4a4a 25%, transparent 25%),
+      linear-gradient(-45deg, #4a4a4a 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #4a4a4a 75%),
+      linear-gradient(-45deg, transparent 75%, #4a4a4a 75%)`
+  $: swatchStyle = slider.colour
+    ? `background-image: linear-gradient(${slider.colour}, ${slider.colour}), ${CHECKER};
+       background-size: 100% 100%, 8px 8px, 8px 8px, 8px 8px, 8px 8px;
+       background-position: 0 0, 0 0, 0 4px, 4px -4px, -4px 0;
+       background-color: #2a2a2a;`
+    : ''
+  $: colourTitle = slider.colourLinked
+    ? 'Colour comes from the wire into the M input — change it there'
+    : slider.colour ? 'Colour — click to change' : 'No colour set — click to choose one'
+
+  let popup = null   // { x, y } | null
+  // While the picker is open, GH's echo of an older step must not overwrite
+  // the colour being dragged (see customPreview_update in App.svelte).
+  function releaseDrag() { draggingControl.update(cur => cur && cur.widgetId === slider.id ? null : cur) }
+  function openPopup(e) {
+    if (slider.colourLinked) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    const w = 216, h = 300
+    popup = {
+      x: Math.min(rect.left, window.innerWidth  - w - 8),
+      y: Math.min(rect.bottom + 4, window.innerHeight - h - 8),
+    }
+    draggingControl.set({ sourceId: slider.sourceId ?? slider.id, widgetId: slider.id })
+  }
+  function closePopup() { popup = null; releaseDrag() }
+  onDestroy(releaseDrag)
 
   // Filter is text: commit on Enter / blur only (not per keystroke), so a
   // half-typed pattern never briefly hides the geometry in some viewport.
@@ -110,6 +146,10 @@
       on:click|stopPropagation />
 
   <div class="icon-cluster">
+    <!-- Colour: same box as the buttons beside it; opens the colour picker. -->
+    <button class="icon-btn swatch" class:empty={!slider.colour} class:linked={slider.colourLinked}
+        style={swatchStyle} title={colourTitle} on:click|stopPropagation={openPopup}></button>
+
     <!-- Preview: viewport drawing on/off (Lucide "eye"/"eye-off", ISC license) -->
     <button class="icon-btn" class:active={previewOn} on:click|stopPropagation={() => toggle('preview', previewOn)}
         title={previewOn ? 'Preview on — click to hide in viewports' : 'Preview off — click to show in viewports'}>
@@ -168,12 +208,19 @@
   {/if}
 </div>
 
+{#if popup}
+  <ColourPickerPopup x={popup.x} y={popup.y} hex={slider.colour ?? '#c80000ff'}
+      on:change={e => dispatch('change', { field: 'colour', value: e.detail })}
+      on:close={closePopup}
+  />
+{/if}
+
 <style>
   /* name | filter (1fr) | 3 icon buttons — same name column / left edge as
      TriggerRow/GeometryParamRow/DataDamRow so rows line up in a list. */
   .row {
     display: grid;
-    grid-template-columns: var(--name-col-w, 110px) 44px 1fr 112px;
+    grid-template-columns: var(--name-col-w, 110px) 44px 1fr 140px;
     align-items: center;
     gap: 0;
     padding: 0 12px;
@@ -191,7 +238,7 @@
     background: var(--edge-tint);
     pointer-events: none;
   }
-  .row.edit { grid-template-columns: 20px var(--name-col-w, 110px) 44px 1fr 112px 24px; padding: 0 8px 0 6px; }
+  .row.edit { grid-template-columns: 20px var(--name-col-w, 110px) 44px 1fr 140px 24px; padding: 0 8px 0 6px; }
   .row:hover          { background: var(--pane-pattern-mask, transparent); }
   .row.selected       { background: rgba(var(--accent-rgb), 0.15); }
   .row.selected:hover { background: rgba(var(--accent-rgb), 0.22); }
@@ -271,6 +318,9 @@
   .icon-btn:not(.active):hover { color: var(--text); }
   .icon-btn.active:hover { border-color: var(--accent); }
   .icon-btn:active { transform: scale(0.92); }
+  .icon-btn.swatch.empty  { background: transparent; border-style: dashed; border-color: var(--border); }
+  .icon-btn.swatch.linked { cursor: default; }
+  .icon-btn.swatch.linked:active { transform: none; }
 
   .del {
     width: 20px;

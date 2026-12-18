@@ -691,7 +691,12 @@
       postToCs({ type: 'custompreview_bake', id: sourceIdFor(sliderId) })
       return
     }
-    patchSlider(sliderId, { [detail.field]: detail.value })
+    // Every copy of this preview (any tab, any workspace) shows the same GH
+    // component, so all of them take the new value now. Patching only the
+    // clicked row left the other copies showing the old state until the next
+    // solve: preview/render/filter only expire the preview, so no SolutionEnd
+    // (and no customPreview_update) follows the change.
+    syncControl(sourceIdFor(sliderId), { [detail.field]: detail.value })
     postStateSnapshot()
     if (detail.field === 'focus') {
       // Slate-only, no native property. Every click (on or off) also zooms the

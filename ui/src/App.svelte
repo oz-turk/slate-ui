@@ -729,11 +729,14 @@
     // the viewport name pattern. customPreview_update catches changes made on
     // the native canvas (see PushCustomPreviewUpdates in SlateWindow.cs).
     if (msg.type === 'customPreview_added') {
-      addCapturedControl({ id: msg.id, type: 'customPreview', name: msg.name, preview: msg.preview, render: msg.render, enabled: msg.enabled, filter: msg.filter }, msg)
+      addCapturedControl({ id: msg.id, type: 'customPreview', name: msg.name, preview: msg.preview, render: msg.render, enabled: msg.enabled, filter: msg.filter, colour: msg.colour ?? null, colourLinked: !!msg.colourLinked }, msg)
     }
 
     if (msg.type === 'customPreview_update') {
-      syncControl(msg.id, { name: msg.name, preview: msg.preview, render: msg.render, enabled: msg.enabled, filter: msg.filter })
+      // Colour: not while its picker is being dragged (the echo of an older
+      // step would pull the picker back) — same guard as the slider rows.
+      const colour = get(draggingControl)?.sourceId === msg.id ? {} : { colour: msg.colour ?? null }
+      syncControl(msg.id, { name: msg.name, preview: msg.preview, render: msg.render, enabled: msg.enabled, filter: msg.filter, colourLinked: !!msg.colourLinked, ...colour })
     }
 
     // Native "Param Viewer" (GH_ParamViewer) — tree is the generic

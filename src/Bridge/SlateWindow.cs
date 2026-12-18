@@ -477,7 +477,46 @@ public partial class SlateWindow : Form
     {
         string id = cp.InstanceGuid.ToString();
         _customPreviews[id] = cp;
-        PostToJs(SlateEvent.CustomPreviewAdded(tabId, id, cp.NickName, !cp.Hidden, cp.IncludeInRender, !cp.Locked, cp.ViewportFilter ?? "", groupId));
+        var (hex, linked) = DescribePreviewColour(cp);
+        PostToJs(SlateEvent.CustomPreviewAdded(tabId, id, cp.NickName, !cp.Hidden, cp.IncludeInRender, !cp.Locked, cp.ViewportFilter ?? "", hex, linked, groupId));
+    }
+
+    // Custom Preview has no colour property: the colour is the material in
+    // its M input. hex = the first material there ("#rrggbbaa", alpha from
+    // the material's transparency), null when M is empty. linked = M is
+    // wired, so the colour comes from upstream and Slate can only show it.
+    private static (string? hex, bool linked) DescribePreviewColour(GH_CustomPreviewComponent cp)
+    {
+        if (cp.Params.Input.Count < 2) return (null, true);
+        var m = cp.Params.Input[1];
+        bool linked = m.SourceCount > 0;
+        try
+        {
+            IEnumerable<IGH_Goo> items = m.VolatileData.AllData(true);
+            // Not solved yet (just opened, component disabled): fall back to
+            // the value stored on the input itself.
+            if (m.VolatileData.DataCount == 0 && m is GH_PersistentParam<GH_Material> pp)
+                items = pp.PersistentData.AllData(true);
+            foreach (var g in items)
+                if (g is GH_Material mat && mat.Value != null)
+                {
+                    var d = mat.Value.Diffuse;
+                    int a = (int)Math.Round(255 * (1 - Math.Max(0, Math.Min(1, mat.Value.Transparency))));
+                    return (ColorToHex(Color.FromArgb(a, d.R, d.G, d.B)), linked);
+                }
+        }
+        catch { }
+        return (null, linked);
+    }
+
+    // Writes one material to the M input's own (persistent) data. Ignored
+    // while M is wired — the wire would win anyway. Caller schedules the solve.
+    private static void SetPreviewColour(GH_CustomPreviewComponent cp, string hex)
+    {
+        if (cp.Params.Input.Count < 2 || !(cp.Params.Input[1] is GH_PersistentParam<GH_Material> m) || m.SourceCount > 0) return;
+        m.PersistentData.Clear();
+        m.PersistentData.Append(new GH_Material(HexToColor(hex)));   // alpha becomes transparency
+        m.ExpireSolution(false);
     }
 
     // Catches Preview/Render/Enabled/filter/name changes made on the native
@@ -489,10 +528,11 @@ public partial class SlateWindow : Form
         foreach (var kv in win._customPreviews)
         {
             var cp = kv.Value;
-            var fingerprint = cp.NickName + "|" + cp.Hidden + "|" + cp.IncludeInRender + "|" + cp.Locked + "|" + cp.ViewportFilter;
+            var (hex, linked) = DescribePreviewColour(cp);
+            var fingerprint = cp.NickName + "|" + cp.Hidden + "|" + cp.IncludeInRender + "|" + cp.Locked + "|" + cp.ViewportFilter + "|" + hex + "|" + linked;
             if (_lastPushedCustomPreviews.TryGetValue(kv.Key, out var last) && last == fingerprint) continue;
             _lastPushedCustomPreviews[kv.Key] = fingerprint;
-            win.PostToJs(SlateEvent.CustomPreviewUpdated(kv.Key, cp.NickName, !cp.Hidden, cp.IncludeInRender, !cp.Locked, cp.ViewportFilter ?? ""));
+            win.PostToJs(SlateEvent.CustomPreviewUpdated(kv.Key, cp.NickName, !cp.Hidden, cp.IncludeInRender, !cp.Locked, cp.ViewportFilter ?? "", hex, linked));
         }
     }
 
@@ -2226,6 +2266,8 @@ public partial class SlateWindow : Form
                 cp.SwatchColour = HexToColor(kv.Value);
                 cp.ExpireSolution(false);
             }
+            else if (win._customPreviews.TryGetValue(kv.Key, out var cpv))
+                SetPreviewColour(cpv, kv.Value);
         }
 
         foreach (var kv in _latestMdValues)
@@ -2923,6 +2965,12 @@ public partial class SlateWindow : Form
                                 cpv2.ViewportFilter = cpFilter;
                                 cpv2.Message = cpFilter;   // native shows the filter under the component
                                 cpv2.ExpirePreview(true);
+                                break;
+                            // Changes the solution, and the picker sends one per
+                            // drag step: same latest-value batching as colour_change.
+                            case "colour":
+                                _latestColourValues[cpid] = root.GetProperty("value").GetString() ?? "";
+                                if (!_solveRunning) { _solveRunning = true; ApplyLatestValues(); }
                                 break;
                         }
                     }
@@ -4565,6 +4613,9 @@ public partial class SlateWindow : Form
                             s["render"]  = cpr.IncludeInRender;
                             s["enabled"] = !cpr.Locked;
                             s["filter"]  = cpr.ViewportFilter ?? "";
+                            var (rHex, rLinked) = DescribePreviewColour(cpr);
+                            s["colour"]       = rHex;
+                            s["colourLinked"] = rLinked;
                         }
                         else { Log($"RestoreState: dropped {kind} id={id} - no matching live object in doc.Objects."); arr.RemoveAt(i); }
                     }
