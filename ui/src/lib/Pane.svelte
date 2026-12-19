@@ -1649,7 +1649,13 @@
   $: isMaximized = $maximizedPaneId === paneId
   // Pane gone (workspace switch, closed, merged): don't leave a stale id
   // hiding every viewport behind a pane that no longer exists.
-  onDestroy(() => { if (get(maximizedPaneId) === paneId) maximizedPaneId.set(null) })
+  // The id is taken now, not read in onDestroy: the prop is a getter into the
+  // parent's layout node, and when a whole layout is swapped for another of a
+  // different shape (a second file's restore_state) that node is already gone
+  // by teardown. Reading it there threw, and the error left the UI dead. One
+  // instance is one pane (PaneLayout keys on paneId), so the id never changes.
+  const ownPaneId = paneId
+  onDestroy(() => { if (get(maximizedPaneId) === ownPaneId) maximizedPaneId.set(null) })
 
   $: isDropTarget       = isDraggingTab && $tabDrag?.fromPaneId !== paneId
   $: crossPaneItemDrag  = $itemDrag !== null && $itemDrag.fromPaneId !== paneId
