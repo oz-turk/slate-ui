@@ -232,6 +232,10 @@ public static class SlateEvent
     public static string MaximizeHotkey(int x, int y) =>
         JsonSerializer.Serialize(new { type = "maximize_hotkey", x, y });
 
+    // 'F' over a viewport: frame what's focused there. id = the viewport tab.
+    public static string ZoomFocusHotkey(string id) =>
+        JsonSerializer.Serialize(new { type = "zoomfocus_hotkey", id });
+
     public static string Cleared() =>
         JsonSerializer.Serialize(new { type = "cleared" });
 

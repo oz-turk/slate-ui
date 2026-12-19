@@ -1,7 +1,7 @@
 <script>
   import ParamIcon from './ParamIcon.svelte'
   import SceneDot from './SceneDot.svelte'
-  import { createEventDispatcher } from 'svelte'
+  import { createEventDispatcher, onDestroy } from 'svelte'
   import { dragTranslateYFor, rowDragOver, rowDragLeave, rowDrop } from './rowDrag.js'
   const dispatch = createEventDispatcher()
 
@@ -25,9 +25,9 @@
   // ── XY pad ────────────────────────────────────────────────────────────────────
   import PadGrid from './PadGrid.svelte'
   import GraphControls from './GraphControls.svelte'
-  import { hoverHint } from '../stores/uiState.js'
+  import { hoverHint, draggingControl } from '../stores/uiState.js'
 
-  const PAD_HINT = 'Drag: set X / Y  ·  Ctrl + drag: snap to the ruler divisions'
+  const PAD_HINT = 'Drag: move the point  ·  Ctrl + drag: snap to the ruler divisions'
 
   // Row height in MODULEs (44px = one slider row), same stepper as the Param
   // Viewer / Path Mapper graph: + / − in Edit mode, persisted on the slider as
@@ -69,8 +69,18 @@
     return { x: xMin + fx * (xMax - xMin), y: yMax - fy * (yMax - yMin) }
   }
 
+  // Keeps the GH value echo (mdSlider_update) from pulling the thumb back
+  // mid-drag — same guard as SliderRow, see draggingControl. Released shortly
+  // AFTER pointer-up so the last in-flight echo is still ignored.
+  const RELEASE_MS = 400
+  let releaseTimer
+  const dropGuard = () => draggingControl.update(cur => cur && cur.widgetId === slider.id ? null : cur)
+  onDestroy(() => { clearTimeout(releaseTimer); dropGuard() })
+
   function onDown(e) {
     dragging = true
+    clearTimeout(releaseTimer)
+    draggingControl.set({ sourceId: slider.sourceId ?? slider.id, widgetId: slider.id })
     padEl.setPointerCapture(e.pointerId)
     dispatch('change', valueAt(e))
   }
@@ -82,6 +92,8 @@
     dragging = false
     padEl.releasePointerCapture(e.pointerId)
     dispatch('commit', valueAt(e))
+    clearTimeout(releaseTimer)
+    releaseTimer = setTimeout(dropGuard, RELEASE_MS)
   }
 </script>
 

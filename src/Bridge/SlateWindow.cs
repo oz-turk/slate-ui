@@ -81,6 +81,8 @@ public partial class SlateWindow : Form
     private bool _cHeld, _xHeld, _gHeld;
     const int VK_SPACE = 0x20, VK_CONTROL = 0x11;
     private bool _spaceHeld;
+    const int VK_F = 0x46, VK_SHIFT = 0x10;
+    private bool _fHeld;
 
     // Icons are cached per (theme, fill colour): the fill follows the user's
     // accent (Settings > Accent), sent from JS as "accent_changed". null = the
@@ -2466,9 +2468,11 @@ public partial class SlateWindow : Form
                 // Value is normalized (0..1 within X/Y/ZInterval) while X/Y are
                 // real units: X == XInterval.ParameterAt(Value.X). The UI sends
                 // real units, so normalize before writing; keep Z as-is.
+                // Clamped to 0..1: a scene saved before the range was narrowed
+                // holds a value outside it, which would put the grip outside the box.
                 md.Value = new Rhino.Geometry.Point3d(
-                    md.XInterval.NormalizedParameterAt(kv.Value.X),
-                    md.YInterval.NormalizedParameterAt(kv.Value.Y),
+                    Math.Min(1.0, Math.Max(0.0, md.XInterval.NormalizedParameterAt(kv.Value.X))),
+                    Math.Min(1.0, Math.Max(0.0, md.YInterval.NormalizedParameterAt(kv.Value.Y))),
                     md.Value.Z);
                 md.ExpireSolution(false);
             }
@@ -2891,6 +2895,18 @@ public partial class SlateWindow : Form
                 PostToJs(SlateEvent.MaximizeHotkey(p.X, p.Y));
             }
             _spaceHeld = spaceDown;
+            // 'F' over a Slate viewport: frame what's focused. Polled for the
+            // same reason as Ctrl+Space (the native viewport gets the key, not
+            // the WebView). Only while Slate is the active window, so an 'f'
+            // typed into Rhino's command line with the pointer resting here
+            // does nothing; JS drops it while a text field has the focus.
+            bool fDown = (GetAsyncKeyState(VK_F) & 0x8000) != 0;
+            if (fDown && !_fHeld && mouseOverWindow && Form.ActiveForm == this
+                && (GetAsyncKeyState(VK_CONTROL) & 0x8000) == 0 && (GetAsyncKeyState(VK_MENU) & 0x8000) == 0
+                && (GetAsyncKeyState(VK_SHIFT) & 0x8000) == 0
+                && ViewportUnderCursor() is { } focusVp)
+                PostToJs(SlateEvent.ZoomFocusHotkey(focusVp));
+            _fHeld = fDown;
             _cHeld = cDown;
             _xHeld = xDown;
             _gHeld = gDown;
@@ -2987,6 +3003,37 @@ public partial class SlateWindow : Form
 
     // ── JS → C# messages ─────────────────────────────────────────────────────
 
+    // Uncaught errors from the UI (ui/src/lib/errorLog.js). A dead UI shows
+    // nothing and its console cannot be opened from the host window, so this
+    // file is the only record of what went wrong.
+    static readonly string _uiErrorLogFile = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Slate", "ui-errors.log");
+
+    private static void AppendUiErrorLog(JsonElement root)
+    {
+        try
+        {
+            string Str(string name) =>
+                root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+            string at = root.TryGetProperty("at", out var a) && a.ValueKind == JsonValueKind.Number ? a.GetRawText() : "?";
+            string trace = "";
+            if (root.TryGetProperty("trace", out var tr) && tr.ValueKind == JsonValueKind.Array)
+                trace = string.Join(", ", tr.EnumerateArray().Select(x => x.GetString()));
+
+            string text =
+                $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {Str("kind")}, {at} ms after load: {Str("message")}" + Environment.NewLine +
+                Str("stack") + Environment.NewLine +
+                "host messages before it: " + trace + Environment.NewLine + Environment.NewLine;
+
+            Directory.CreateDirectory(Path.GetDirectoryName(_uiErrorLogFile)!);
+            // Start over rather than grow without bound.
+            var info = new FileInfo(_uiErrorLogFile);
+            if (info.Exists && info.Length > 512 * 1024) info.Delete();
+            File.AppendAllText(_uiErrorLogFile, text);
+        }
+        catch { /* logging must never break message handling */ }
+    }
+
     private void OnMessageFromJs(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         try
@@ -2997,6 +3044,10 @@ public partial class SlateWindow : Form
 
             switch (type)
             {
+                case "js_error":
+                    AppendUiErrorLog(root);
+                    break;
+
                 case "slider_change":
                     string sid   = root.GetProperty("id").GetString()    ?? "";
                     double value = root.GetProperty("value").GetDouble();

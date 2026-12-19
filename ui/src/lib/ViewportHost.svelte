@@ -6,9 +6,10 @@
   // viewport's two menu chips. Nothing in the HTML can paint above a native
   // window, so open menus/popups are cut out of it and a drag hides it.
   import { onMount, onDestroy, createEventDispatcher } from 'svelte'
+  import { get } from 'svelte/store'
   import { postToCs } from './ipc.js'
   import { tabDrag, itemDrag } from '../stores/dragState.js'
-  import { maximizedPaneId } from '../stores/uiState.js'
+  import { maximizedPaneId, hoverHint } from '../stores/uiState.js'
   import ContextMenu from './ContextMenu.svelte'
 
   export let id
@@ -116,6 +117,15 @@
       img.src = m.data
     } else if (m.type === 'viewport_state') {
       dispatch('state', { state: m.state, initial: !!m.initial })
+    } else if (m.type === 'viewport_hover') {
+      // Pointer on/off the native viewport (the WebView sees neither): show
+      // the navigation shortcuts in the hint bar, like any hovered control.
+      if (m.id !== id) return
+      // The leave message can arrive after a chip's own mouseenter has set
+      // its hint: only clear what this put there.
+      hinting = !!m.over
+      if (hinting) hoverHint.set(VIEWPORT_HINT)
+      else if (get(hoverHint) === VIEWPORT_HINT) hoverHint.set(null)
     } else if (m.type === 'viewport_pointerdown') {
       // A press on the native viewport, which the WebView never sees: replay
       // it here so clickOutside closes open menus/popups as for any click.
@@ -127,6 +137,9 @@
       dispatch('menu', { x: m.x / dpr, y: m.y / dpr })
     }
   }
+
+  const VIEWPORT_HINT = 'Right-drag: orbit  ·  Shift+right-drag: pan  ·  Ctrl+right-drag: zoom  ·  F: zoom to focus  ·  Ctrl+Space: maximize  ·  Right-click: menu'
+  let hinting = false
 
   function cmd(name, value) { postToCs({ type: 'viewport_cmd', id, cmd: name, value }) }
   const tick_ = on => on ? '✓ ' : '   '
@@ -192,6 +205,7 @@
     clearTimeout(clearTimer)
     window.chrome?.webview?.removeEventListener('message', onMessage)
     if (raf !== null) cancelAnimationFrame(raf)
+    if (hinting && get(hoverHint) === VIEWPORT_HINT) hoverHint.set(null)
     postToCs({ type: 'viewport_remove', id })
   })
 </script>
@@ -202,11 +216,32 @@
       style="left: {snapshot.left}px; top: {snapshot.top}px; width: {snapshot.w}px; height: {snapshot.h}px" />
   {/if}
   <div class="chips">
-    <button class="chip" class:open={menu?.kind === 'view'} data-vp-cut on:click|stopPropagation={viewMenu}>
+    <button class="chip" class:open={menu?.kind === 'view'} data-vp-cut on:click|stopPropagation={viewMenu}
+        on:mouseenter={() => hoverHint.set('View: camera, projection, zoom, wheel and lock options')}
+        on:mouseleave={() => hoverHint.set(null)}>
       {state?.view ?? 'Perspective'}{state?.locked ? ' 🔒' : ''} ▾
     </button>
-    <button class="chip" class:open={menu?.kind === 'display'} data-vp-cut on:click|stopPropagation={displayMenu}>
+    <button class="chip" class:open={menu?.kind === 'display'} data-vp-cut on:click|stopPropagation={displayMenu}
+        on:mouseenter={() => hoverHint.set('Display mode, grid and axes')}
+        on:mouseleave={() => hoverHint.set(null)}>
       {state?.displayName ?? 'Shaded'} ▾
+    </button>
+    <!-- Focus for this viewport only. Off → click frames what's focused and
+         switches it on (same as 'F' and the menu item). On → click switches
+         it off: the viewport then ignores the rows' Focus (orbits around its
+         own target, no Focus click moves its camera). -->
+    <button class="chip square" class:on={state?.useFocus !== false} data-vp-cut
+        title={state?.useFocus !== false
+          ? 'Focus on: orbits around the focused previews. Click: turn off and move freely  ·  F: zoom to focus again'
+          : 'Focus off: this viewport moves freely. Click or F: zoom to the focused previews'}
+        on:mouseenter={() => hoverHint.set(state?.useFocus !== false
+          ? 'Click: focus off, viewport moves freely  ·  F: zoom to focus'
+          : 'Click: focus on, zoom to the focused previews  ·  F: zoom to focus')}
+        on:mouseleave={() => hoverHint.set(null)}
+        on:click|stopPropagation={() => state?.useFocus === false ? cmd('zoomFocus') : cmd('useFocus', false)}>
+      <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.2">
+        <circle cx="5" cy="5" r="2.6"/><path d="M5 0v2M5 8v2M0 5h2M8 5h2"/>
+      </svg>
     </button>
   </div>
 </div>
@@ -249,6 +284,16 @@
     cursor: pointer;
     white-space: nowrap;
   }
+  .chip.square {
+    width: 16px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.55;
+  }
+  /* On: the same look as the chips beside it. Off: faded. */
+  .chip.square.on { opacity: 1; }
   /* Two states only: rest, and hover — which also stays on while the chip's
      menu is open. No separate pressed/focus look. */
   .chip:hover, .chip:active, .chip.open {

@@ -88,6 +88,10 @@ public partial class SlateWindow
             };
             vc.PointerDown += () => PostToJs(JsonSerializer.Serialize(new { type = "viewport_pointerdown", id }));
             vc.ContextClick += p => PostToJs(JsonSerializer.Serialize(new { type = "viewport_context", id, x = vc.Left + p.X, y = vc.Top + p.Y }));
+            // The WebView gets no pointer events over a native viewport, so
+            // the hint bar is told when the pointer is on one.
+            vc.MouseEnter += (_, _) => PostToJs(JsonSerializer.Serialize(new { type = "viewport_hover", id, over = true }));
+            vc.MouseLeave += (_, _) => PostToJs(JsonSerializer.Serialize(new { type = "viewport_hover", id, over = false }));
             _viewports[id] = vc;
             Controls.Add(vc);
             vc.BringToFront();
@@ -179,6 +183,18 @@ public partial class SlateWindow
         vc.Dispose();
     }
 
+    // The visible viewport the pointer is over, or null ('F' hotkey).
+    private string? ViewportUnderCursor()
+    {
+        foreach (var kv in _viewports)
+        {
+            var vc = kv.Value;
+            if (vc.IsDisposed || !vc.Visible) continue;
+            if (vc.RectangleToScreen(vc.ClientRectangle).Contains(Cursor.Position)) return kv.Key;
+        }
+        return null;
+    }
+
     private void OnViewportCmd(JsonElement root)
     {
         string id  = root.GetProperty("id").GetString() ?? "";
@@ -206,14 +222,20 @@ public partial class SlateWindow
                 vp.ZoomExtents();
                 break;
             case "zoomFocus":
+                // The viewport button, the menu item and 'F' all end here.
+                // Asking for the focus also switches it back on.
+                vc.UseFocus = true;
                 var box = FocusBox(id);
+                // Nothing focused: frame the whole model, like the Focus button.
                 if (box.IsValid) vp.ZoomBoundingBox(box);
+                else vp.ZoomExtents();
                 break;
             case "grid":       vp.ConstructionGridVisible = value.GetBoolean(); break;
             case "cplaneAxes": vp.ConstructionAxesVisible = value.GetBoolean(); break;
             case "worldAxes":  vp.WorldAxesVisible        = value.GetBoolean(); break;
             case "locked":     vc.Locked                  = value.GetBoolean(); break;
             case "zoomAtCursor": vc.ZoomAtCursor          = value.GetBoolean(); break;
+            case "useFocus":   vc.UseFocus                = value.GetBoolean(); break;
         }
         vc.Refresh();
         PostViewportState(id, vc);
@@ -283,6 +305,7 @@ public partial class SlateWindow
         foreach (var kv in _viewports)
         {
             if (only != null && !only.Contains(kv.Key)) continue;
+            if (!kv.Value.UseFocus) continue;   // focus off: its camera is the user's alone
             var box = FocusBox(kv.Key);
             if (!box.IsValid && !extentsIfNone) continue;
             var vp = kv.Value.Cam;
@@ -320,6 +343,7 @@ public partial class SlateWindow
             if (state.TryGetProperty("worldAxes", out var wa))  vp.WorldAxesVisible = wa.GetBoolean();
             if (state.TryGetProperty("locked", out var lk)) vc.Locked = lk.GetBoolean();
             if (state.TryGetProperty("zoomAtCursor", out var zc)) vc.ZoomAtCursor = zc.GetBoolean();
+            if (state.TryGetProperty("useFocus", out var uf)) vc.UseFocus = uf.GetBoolean();
         }
 
         if (has && state.TryGetProperty("loc", out var loc) && state.TryGetProperty("target", out var tgt))
@@ -407,6 +431,9 @@ public partial class SlateWindow
     private BoundingBox FocusBox(string viewportId)
     {
         var box = BoundingBox.Empty;
+        // Focus switched off for this viewport: it orbits and zooms as if
+        // nothing were focused.
+        if (_viewports.TryGetValue(viewportId, out var own) && !own.UseFocus) return box;
         if (!_scopes.TryGetValue(viewportId, out var scope)) return box;
         foreach (var id in scope.Focus)
             if (TryGetPreview(id, out var cp, out _) && !cp.Hidden)
@@ -460,6 +487,7 @@ public partial class SlateWindow
             worldAxes   = vp.WorldAxesVisible,
             locked      = vc.Locked,
             zoomAtCursor = vc.ZoomAtCursor,
+            useFocus    = vc.UseFocus,
         };
         PostToJs(JsonSerializer.Serialize(new { type = "viewport_state", id, state, initial }));
     }
@@ -647,6 +675,9 @@ public class SlateViewportControl : ViewportControl
     // centre, else the camera target), so the object stays put on screen
     // wherever the cursor is; true = toward the cursor, as Rhino does.
     public bool ZoomAtCursor = false;
+    // false = this viewport ignores the Custom Preview rows' Focus: it orbits
+    // around its own camera target and no Focus click moves its camera.
+    public bool UseFocus = true;
     public string ViewName = "Perspective";
     public Func<RhinoViewport, Point3d>? Pivot;
     public event Action? NavigationEnded;

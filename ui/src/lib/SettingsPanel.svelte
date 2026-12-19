@@ -60,6 +60,7 @@
     { keys: ['Right-click'],  desc: 'Pane menu — split / close', critical: true },
     { keys: ['Corner drag'],  desc: 'Split pane, or drag out to collapse a neighbour' },
     { keys: ['Ctrl', '1–9'],  desc: 'Switch workspace' },
+    { keys: ['f'],            desc: 'Zoom viewport under mouse to what is focused' },
     { keys: ['Ctrl', 'Z'],    desc: 'Undo', critical: true },
     { keys: ['Ctrl', 'Scroll'], desc: 'Zoom the UI (WebView2 default)' },
     { keys: ['Ctrl', 'drag'], desc: 'Snap resize to slider-row size' },

@@ -15,6 +15,7 @@
   import { ACCENTS, accent, iconCatalog, mode, pinned, theme, deleteRequest, captureRequest, settingsOpen, clearSelectionTick, groupSelectionTick, hoverHint, draggingControl, altHeld, ctrlHeld, fullscreenTreeId, maximizedPaneId, paramViewerItemsCache, allowMultipleCaptures, showParamIcons, iconKeys, iconImages, docStatus, saveFlash, strataAvailable, strataStatus, strataAnalysis, strataActivity } from './stores/uiState.js'
   import { undo, suppressDuring, asResizeChange, asSyncChange } from './stores/history.js'
   import { postToCs, postStateSnapshot, saveDocument } from './lib/ipc.js'
+  import { installTooltips } from './lib/tooltip.js'
   import { scenes, activeSceneId } from './stores/sceneStore.js'
   import { pruneOrphanScenes, runSceneAction, sceneApplied } from './stores/scenes.js'
 
@@ -50,6 +51,9 @@
     const css = getComputedStyle(document.documentElement)
     postToCs({ type: 'strata_theme', surface: css.getPropertyValue('--panel-bg').trim(), text: css.getPropertyValue('--text').trim() })
   })
+
+  // Styled tooltips in place of the browser's `title` popup (tooltip.js).
+  onMount(installTooltips)
 
   // Startup splash (index.html): faded out once the UI is ready — after the
   // saved layout is restored (restore_state), or the fallback below.
@@ -614,6 +618,10 @@
       const dpr = window.devicePixelRatio
       toggleMaximize(msg.x / dpr, msg.y / dpr)
     }
+    // 'F' over a viewport (host-only, like Ctrl+Space): frame what's focused
+    // there. Dropped while typing in a text field of this page.
+    if (msg.type === 'zoomfocus_hotkey' && !(document.hasFocus() && isTextEditable(document.activeElement)))
+      postToCs({ type: 'viewport_cmd', id: msg.id, cmd: 'zoomFocus' })
     if (msg.type === 'capture_hotkey') triggerCapture()
     if (msg.type === 'delete_hotkey')  triggerDelete()
     // Same poll again for 'g' — no mouse-position resolution needed (it acts
@@ -812,7 +820,9 @@
     }
 
     if (msg.type === 'mdSlider_update') {
-      syncControl(msg.id, { name: msg.name, value: msg.value, xMin: msg.xMin, xMax: msg.xMax, yMin: msg.yMin, yMax: msg.yMax })
+      // Not into the pad being dragged (see control_value_update); copies still get it.
+      const d = $draggingControl
+      syncControl(msg.id, { name: msg.name, value: msg.value, xMin: msg.xMin, xMax: msg.xMax, yMin: msg.yMin, yMax: msg.yMax }, d && d.sourceId === msg.id ? d.widgetId : null)
     }
 
     if (msg.type === 'graphMapper_update') {
