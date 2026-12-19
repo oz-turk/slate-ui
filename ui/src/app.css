@@ -2,6 +2,8 @@
   --bg:             #1a1a1a;
   --bg-rgb:         26, 26, 26;
   --panel-bg:       #303030;
+  /* drop-downs, context menus, tooltips: between the pane and --panel-bg */
+  --menu-bg:        #303030;
   --panel-bg-rgb:   48, 48, 48;
   --grid:           #2f2f2f;
   --grid-rgb:       47, 47, 47;
@@ -55,6 +57,7 @@
   --bg:             #e4e1d8;
   --bg-rgb:         228, 225, 216;
   --panel-bg:       #f7f5f0;
+  --menu-bg:        #eeebe4;
   --panel-bg-rgb:   247, 245, 240;
   --grid:           #e8e6df;
   --grid-rgb:       232, 230, 223;

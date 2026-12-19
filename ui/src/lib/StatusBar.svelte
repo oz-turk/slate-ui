@@ -38,6 +38,22 @@
   $: savedTitle = $docStatus.savedAt ? `Last saved ${new Date($docStatus.savedAt).toLocaleString()}` : ''
 
   afterUpdate(checkOverflow)
+
+  // Hover hints are plain strings ("Alt+click: isolate  ·  F: zoom to focus").
+  // Each "keys: text" part whose keys are all real keys or mouse gestures is
+  // drawn with the same key caps as the built-in hints below; anything else
+  // ("View: camera, ...", "88px") stays plain text.
+  const KEY_RE = /^(ctrl|alt|shift|tab|esc|enter|space|del|[a-z]|f\d{1,2}|\d[–-]\d|click|double-click|right-click|drag|right-drag|scroll|wheel)$/i
+  function parseHint(text) {
+    return String(text ?? '').split(/\s+·\s+/).filter(Boolean).map(part => {
+      const m = part.match(/^([^:]{1,40}):\s+(.*)$/)
+      if (!m) return { text: part }
+      const keys = m[1].split(/\s*\+\s*/).map(k => k.trim())
+      if (!keys.every(k => KEY_RE.test(k))) return { text: part }
+      return { keys: keys.map(k => k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1)), text: m[2] }
+    })
+  }
+  $: hintParts = parseHint($hoverHint)
 </script>
 
 <div class="status-bar">
@@ -55,7 +71,12 @@
       {/if}
     {:else if $ctrlHeld}
       {#if $hoverHint}
-        <span class="hint-item">{$hoverHint}</span>
+        {#each hintParts as h}
+          <span class="hint-item">
+            {#if h.keys}{#each h.keys as k, i}{#if i} + {/if}<span class="kbd">{k}</span>{/each}{/if}
+            {h.text}
+          </span>
+        {/each}
       {:else}
         <span class="hint-item">
           <span class="kbd">Ctrl</span> +
@@ -92,7 +113,12 @@
         Maximize pane
       </span>
     {:else if $hoverHint}
-      <span class="hint-item">{$hoverHint}</span>
+      {#each hintParts as h}
+        <span class="hint-item">
+          {#if h.keys}{#each h.keys as k, i}{#if i} + {/if}<span class="kbd">{k}</span>{/each}{/if}
+          {h.text}
+        </span>
+      {/each}
     {:else if $mode === 'edit'}
       <span class="hint-item">
         <span class="kbd">

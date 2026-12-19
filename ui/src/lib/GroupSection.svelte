@@ -571,6 +571,12 @@
       2px 2px 1.5px var(--pane-pattern-mask, transparent), -2px -2px 1.5px var(--pane-pattern-mask, transparent),
       2px -2px 1.5px var(--pane-pattern-mask, transparent), -2px 2px 1.5px var(--pane-pattern-mask, transparent);
   }
+  /* A coloured header paints an opaque fill of its own (see .colored above),
+     so there is no pattern behind its text to knock out — and the outline,
+     in the PANE's colour, showed as a pale halo against the header's. */
+  .group-header.colored .label,
+  .group-header.colored .chevron { text-shadow: none; }
+  .group-header.colored .handle  { filter: none; }
   .group[style*="--depth:0"] .label { color: rgba(var(--text-rgb), 0.47); }
   .group[style*="--depth:1"] .label { color: rgba(var(--text-rgb), 0.35); }
   .group[style*="--depth:2"] .label { color: rgba(var(--text-rgb), 0.28); }

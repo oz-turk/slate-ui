@@ -167,7 +167,7 @@
     max-height: 320px;
     overflow-y: auto;
     padding: 4px;
-    background: var(--panel-bg);
+    background: var(--menu-bg);
     border: 1px solid var(--grid);
     border-radius: 4px;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);

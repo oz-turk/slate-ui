@@ -3,6 +3,7 @@
   import { postStateSnapshot } from './ipc.js'
   import { hoverHint } from '../stores/uiState.js'
   import { tabDrag, itemDrag } from '../stores/dragState.js'
+  import { onMount, tick } from 'svelte'
 
   export let mode = 'preview'
 
@@ -76,9 +77,44 @@
     addWorkspace()
     postStateSnapshot()
   }
+
+  // ── overflow ─────────────────────────────────────────────────────────────────
+  // The tabs scroll inside their own strip; the add button sits outside it,
+  // so it never scrolls away. An edge fades only while tabs are hidden past
+  // it. The mouse wheel scrolls the strip sideways.
+  let scroller
+  let fadeLeft = false, fadeRight = false
+  function updateFades() {
+    if (!scroller) return
+    fadeLeft  = scroller.scrollLeft > 1
+    fadeRight = scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1
+  }
+  function onWheel(e) {
+    if (!scroller || scroller.scrollWidth <= scroller.clientWidth) return
+    e.preventDefault()
+    scroller.scrollLeft += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
+  }
+  onMount(() => {
+    // Not Svelte's on:wheel: that listener is passive, so it can't stop the
+    // wheel from also scrolling whatever is underneath.
+    scroller.addEventListener('wheel', onWheel, { passive: false })
+    const ro = new ResizeObserver(updateFades)
+    ro.observe(scroller)
+    return () => { scroller?.removeEventListener('wheel', onWheel); ro.disconnect() }
+  })
+  // The active tab is always brought into view (Ctrl+1–9, a new workspace);
+  // labels and the tab count change the strip's width.
+  async function afterChange() {
+    await tick()
+    scroller?.querySelector('.ws-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    updateFades()
+  }
+  $: ($workspaces, $activeWorkspaceId, mode, afterChange())
 </script>
 
 <div class="workspace-tabs">
+  <div class="scroller" class:fade-left={fadeLeft} class:fade-right={fadeRight}
+      bind:this={scroller} on:scroll={updateFades}>
   {#each $workspaces as w (w.id)}
     <!-- svelte-ignore a11y-no-static-element-interactions -->
     <div class="ws-tab" class:active={w.id === $activeWorkspaceId}
@@ -116,6 +152,7 @@
       {/if}
     </div>
   {/each}
+  </div>
 
   {#if mode === 'edit'}
     <button class="add-ws" on:click={add} title="Add workspace"
@@ -131,12 +168,28 @@
     height: 24px;
     gap: 3px;
     padding: 0 8px;
-    overflow-x: auto;
-    scrollbar-width: none;
     flex: 1;
     min-width: 0;
   }
-  .workspace-tabs::-webkit-scrollbar { display: none; }
+  /* Shrinks before anything else in the bar does; the add button after it
+     keeps its place. */
+  .scroller {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    gap: 3px;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    --fade-l: 0px;
+    --fade-r: 0px;
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%);
+  }
+  .scroller::-webkit-scrollbar { display: none; }
+  .scroller.fade-left  { --fade-l: 18px; }
+  .scroller.fade-right { --fade-r: 18px; }
 
   .ws-tab {
     display: flex;

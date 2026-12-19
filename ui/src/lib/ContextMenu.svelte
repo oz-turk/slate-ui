@@ -43,7 +43,7 @@
   .menu {
     position: fixed;
     min-width: 170px;
-    background: var(--panel-bg);
+    background: var(--menu-bg);
     border: 1px solid var(--grid);
     border-radius: 6px;
     padding: 4px;

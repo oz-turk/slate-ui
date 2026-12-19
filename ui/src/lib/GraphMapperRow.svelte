@@ -33,7 +33,7 @@
   import GraphControls from './GraphControls.svelte'
   import { hoverHint } from '../stores/uiState.js'
 
-  const PAD_HINT = 'Drag a point to move it  ·  Ctrl + drag: snap to the ruler divisions  ·  Right-click: graph type'
+  const PAD_HINT = 'Drag: move a point  ·  Ctrl + drag: snap to the ruler divisions  ·  Right-click: graph type'
 
   // Row height in MODULEs, same stepper and same default as MdSliderRow (see the
   // note there for how the 6 was worked out): + / − in Edit mode, persisted on
@@ -152,7 +152,7 @@
   <!-- Layout shared with MdSliderRow: title line above a square-ish pad. The
        graph type is picked from the row's right-click menu (Pane.svelte). -->
   <div class="col">
-    <span class="title" title="Right-click to change the graph type">{typeName}</span>
+    <span class="title" title="Right-click: graph type">{typeName}</span>
     <!-- padbox leaves room (left/bottom) for the hover ruler numbers outside the pad -->
     <div class="padbox">
       <!-- svelte-ignore a11y-mouse-events-have-key-events -->
