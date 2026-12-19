@@ -3,7 +3,7 @@
   import SceneDot from './SceneDot.svelte'
   import { onMount, tick } from 'svelte'
   import { createEventDispatcher } from 'svelte'
-  import { hoverHint, mode as modeStore } from '../stores/uiState.js'
+  import { hoverHint } from '../stores/uiState.js'
   import { dragTranslateYFor, rowDragOver, rowDragLeave, rowDrop } from './rowDrag.js'
   import { resizeHint, measureResizeBounds, computeResizeHeight } from './resizeHandle.js'
   import TextSettingsPopup from './TextSettingsPopup.svelte'
@@ -177,12 +177,48 @@
       commit(e)
       return
     }
-    if (e.key === 'Tab') {
-      e.preventDefault()
-      commit(e)
-      modeStore.update(m => m === 'edit' ? 'preview' : 'edit')
+    // Tab: the mode toggle and the blur (which commits) are App.svelte's
+    // onTab, in the capture phase. Toggling here too flipped the mode back.
+  }
+
+  // ── inline emphasis (md-style `**bold**` / `*italic*`) ─────────────────────────
+  // The markers live in the panel's own text, so Grasshopper keeps seeing plain
+  // text (asterisks included) and nothing extra is saved. Only these two forms:
+  // a marker must hug its word on the inside and not touch a letter, digit or
+  // another asterisk on the outside, so `2*3*4` and `a * b` stay as typed. No
+  // nesting, no emphasis across a line break.
+  const INLINE_RE = /(?<![\w*])\*\*(?=[^\s*])([^\n]+?)(?<=[^\s*])\*\*(?![\w*])|(?<![\w*])\*(?=\S)([^\n*]+?)(?<=\S)\*(?![\w*])/g
+  function parseInline(text) {
+    const s = String(text ?? '')
+    const out = []
+    let last = 0
+    for (const m of s.matchAll(INLINE_RE)) {
+      if (m.index > last) out.push({ t: s.slice(last, m.index) })
+      out.push(m[1] !== undefined ? { t: m[1], b: true } : { t: m[2], i: true })
+      last = m.index + m[0].length
+    }
+    if (last < s.length) out.push({ t: s.slice(last) })
+    return out
+  }
+  $: inlineTokens = parseInline(slider.value)
+
+  // A writable panel in Preview reads as formatted text until it is clicked;
+  // the click swaps in the raw textarea (markers visible), blur swaps back.
+  // Edit mode always shows the raw textarea, like the header look below.
+  let editing = false
+  $: if (mode !== 'preview') editing = false
+  $: showFormatted = mode === 'preview' && !editing
+  async function startEditing(e) {
+    e.stopPropagation()
+    editing = true
+    await tick()
+    if (textEl && textEl.focus) {
+      textEl.focus()
+      const n = textEl.value?.length ?? 0
+      textEl.setSelectionRange?.(n, n)
     }
   }
+  function onTextBlur(e) { commit(e); editing = false }
 
   // ── standalone header display (md-style `#`/`##`/`###`) ──────────────────────
   // A panel whose ENTIRE (trimmed) text is ONE header line becomes its own
@@ -312,11 +348,6 @@
   <div class="header">
     <span class="name" title={slider.name}><ParamIcon {slider} {mode} />{slider.name}<SceneDot {slider} /></span>
 
-    <div class="spacer"></div>
-
-    {#if slider.readOnly}
-      <span class="badge">read-only</span>
-    {/if}
   </div>
   {/if}
 
@@ -326,7 +357,11 @@
           class:align-center={textAlign === 'center'} class:align-right={textAlign === 'right'}
           style={textStyle}><span class="header-text" style={headerClamp}>{wholeHeader.text}</span></div>
     {:else if slider.readOnly}
-      <div class="text-display" bind:this={textEl} style={textStyle}>{slider.value || '—'}</div>
+      <div class="text-display readonly" bind:this={textEl} style={textStyle}>{#if slider.value}{#each inlineTokens as k}{#if k.b}<strong>{k.t}</strong>{:else if k.i}<em>{k.t}</em>{:else}{k.t}{/if}{/each}{:else}—{/if}</div>
+    {:else if showFormatted}
+      <!-- svelte-ignore a11y-no-static-element-interactions -->
+      <div class="text-display writable" class:placeholder={!slider.value} bind:this={textEl} style={textStyle}
+          on:click={startEditing}>{#if slider.value}{#each inlineTokens as k}{#if k.b}<strong>{k.t}</strong>{:else if k.i}<em>{k.t}</em>{:else}{k.t}{/if}{/each}{:else}Type text…{/if}</div>
     {:else}
       <!-- svelte-ignore a11y-no-static-element-interactions -->
       <textarea
@@ -340,7 +375,7 @@
         on:pointerdown={onTextPointerDown}
         on:keydown|stopPropagation={onTextKeydown}
         on:change={commit}
-        on:blur={commit}
+        on:blur={onTextBlur}
       ></textarea>
     {/if}
 
@@ -458,16 +493,6 @@
     white-space: nowrap;
   }
 
-  .spacer { flex: 1; }
-
-  .badge {
-    font-size: 9px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: rgba(var(--text-rgb), 0.36);
-    flex-shrink: 0;
-  }
-
   /* Shared box for both row-level icon buttons (settings, remove) — same
      spot/size/colour convention as ParamViewerRow's settings/expand/remove
      cluster (2026-09-27 kullanıcı: "iconların arka plan renkleri ve
@@ -528,13 +553,29 @@
     word-break: break-word;
   }
 
+  /* Writable vs read-only is told by the box itself, not by a label (the
+     label lived in the name row, so an unnamed panel had none):
+       writable   filled box, accent rule on the left: "type here"
+       read-only  no fill, grey rule: "this is output, read it"  */
+  .text-display.readonly { background: transparent; border-radius: 0; cursor: default; }
+
+  /* A writable panel shown as formatted text (Preview, not being typed in):
+     same colour and caret as the textarea it stands in for. */
+  .text-display.writable { color: var(--text); cursor: text; border-left-color: var(--accent); }
+  .text-display.writable:hover { background: color-mix(in srgb, var(--text) 5%, var(--grid)); }
+  .text-display.writable.placeholder { color: rgba(var(--text-rgb), 0.35); }
+  .text-display strong { font-weight: 700; }
+  .text-display em { font-style: italic; }
+
   .text-input {
     color: var(--text);
     resize: none;
     outline: none;
-    transition: border-color 0.15s;
+    border-left-color: var(--accent);
+    transition: border-color 0.15s, background 0.15s;
   }
-  .text-input:focus { border-left-color: var(--accent); }
+  /* Being typed in: the whole frame takes the accent, the fill lifts. */
+  .text-input:focus { border-color: var(--accent); background: var(--panel-bg); }
 
   /* standalone header (preview, whole-panel text is one #/##/### line) —
      deliberately NOT sharing .text-display's boxed/monospace/code-block
