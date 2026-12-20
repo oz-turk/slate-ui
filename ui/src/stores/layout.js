@@ -518,17 +518,24 @@ function collectBySourceFromGroups(groups, sourceId, out) {
 //                  has its preview isolated: only those rows, plus the
 //                  focus-isolated ones (what the camera turns around is
 //                  never hidden).
+//   hide           source ids this workspace never draws: previews a row in
+//                  ANOTHER workspace keeps to itself ("Show Only in This
+//                  Workspace", onlyHere, set per row like Isolate). A preview
+//                  marked in several workspaces shows in each of them. Left
+//                  out when there is nothing to hide.
 //   ws             the workspace id.
 export function viewportScopes(wss) {
   const allFocus = new Set()
+  const onlyAnywhere = new Set()
   const perWs = wss.map(w => {
-    const focusIso = new Set(), isolate = new Set(), viewports = []
+    const focusIso = new Set(), isolate = new Set(), only = new Set(), viewports = []
     const visit = s => {
       if (s.type !== 'customPreview') return
       const id = s.sourceId ?? s.id
       if (s.focus) allFocus.add(id)
       if (s.focus && s.focusIsolate) focusIso.add(id)
       if (s.isolate && s.preview !== false) isolate.add(id)
+      if (s.onlyHere && !s.isolate && s.preview !== false) { only.add(id); onlyAnywhere.add(id) }
     }
     const visitGroups = gs => { for (const g of gs) { g.sliders.forEach(visit); visitGroups(g.groups ?? []) } }
     for (const leaf of allLeaves(w.layout))
@@ -536,14 +543,17 @@ export function viewportScopes(wss) {
         if (t.viewport) viewports.push(t.id)
         t.sliders.forEach(visit); visitGroups(t.groups ?? [])
       }
-    return { id: w.id, focusIso, isolate, viewports }
+    return { id: w.id, focusIso, isolate, only, viewports }
   })
   const out = {}
   for (const w of perWs) {
     const focusIsolated = w.focusIso.size > 0
-    const focus = [...(focusIsolated ? w.focusIso : allFocus)].sort()
+    // Hidden here (kept to another workspace): not something to orbit around
+    // or frame here either.
+    const hide = [...onlyAnywhere].filter(id => !w.only.has(id)).sort()
+    const focus = [...(focusIsolated ? w.focusIso : allFocus)].filter(id => !hide.includes(id)).sort()
     const show = w.isolate.size ? [...new Set([...w.isolate, ...w.focusIso])].sort() : null
-    for (const v of w.viewports) out[v] = { focus, focusIsolated, show, ws: w.id }
+    for (const v of w.viewports) out[v] = { focus, focusIsolated, show, ...(hide.length ? { hide } : {}), ws: w.id }
   }
   return out
 }

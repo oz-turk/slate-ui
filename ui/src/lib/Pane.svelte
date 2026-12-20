@@ -396,7 +396,20 @@
         label: `${previewIso ? '✓' : ' '} Isolate Preview in This Workspace   (Alt+click)`,
         action: () => {
           if (!previewIso && slider.preview === false) onCustomPreviewChange(slider.id, { field: 'preview', value: true })
+          if (!previewIso && slider.onlyHere) onCustomPreviewChange(slider.id, { field: 'onlyHere', value: false })
           onCustomPreviewChange(slider.id, { field: 'isolate', value: !previewIso })
+        }
+      })
+      // The opposite of Isolate: this preview is drawn in this workspace's
+      // viewports and in no other workspace's (viewportScopes, `hide`). The
+      // eye button's fourth state; excludes Isolate on the same row.
+      const onlyHere = slider.onlyHere && slider.preview !== false && !previewIso
+      items.push({
+        label: `${onlyHere ? '✓' : ' '} Show Only in This Workspace   (Alt+click twice)`,
+        action: () => {
+          if (!onlyHere && slider.preview === false) onCustomPreviewChange(slider.id, { field: 'preview', value: true })
+          if (!onlyHere && slider.isolate) onCustomPreviewChange(slider.id, { field: 'isolate', value: false })
+          onCustomPreviewChange(slider.id, { field: 'onlyHere', value: !onlyHere })
         }
       })
       items.push('sep')
@@ -711,7 +724,7 @@
       postToCs({ type: 'custompreview_bake', id: sourceIdFor(sliderId) })
       return
     }
-    if (detail.field === 'focus' || detail.field === 'focusIsolate' || detail.field === 'isolate') {
+    if (detail.field === 'focus' || detail.field === 'focusIsolate' || detail.field === 'isolate' || detail.field === 'onlyHere') {
       // Slate-only, no native property. Focus itself is shared by every copy
       // of the row, like Preview. The two Isolate states are per row: they
       // count for this row's workspace only, so a copy elsewhere keeps its
@@ -719,7 +732,7 @@
       if (detail.field === 'focus') syncControl(sourceIdFor(sliderId), { focus: detail.value })
       else patchSlider(sliderId, { [detail.field]: detail.value })
       postStateSnapshot()
-      if (detail.field !== 'isolate') {
+      if (detail.field !== 'isolate' && detail.field !== 'onlyHere') {
         // A click on Focus (on, off, isolate) also zooms the viewports it
         // changes onto what's focused now (nothing left → zoom extents): this
         // workspace's, and for plain Focus every workspace's that isn't

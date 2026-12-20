@@ -44,6 +44,9 @@ public partial class SlateWindow
     {
         public HashSet<string> Focus = new();
         public HashSet<string>? Show;
+        // Previews another workspace keeps to itself ("Show Only in This
+        // Workspace"): never drawn here, whatever Show says.
+        public HashSet<string> Hide = new();
     }
     private Dictionary<string, ViewportScope> _scopes = new();
 
@@ -256,6 +259,8 @@ public partial class SlateWindow
                     scope.Focus = new HashSet<string>(f.EnumerateArray().Select(e => e.GetString() ?? ""));
                 if (p.Value.TryGetProperty("show", out var sh) && sh.ValueKind == JsonValueKind.Array)
                     scope.Show = new HashSet<string>(sh.EnumerateArray().Select(e => e.GetString() ?? ""));
+                if (p.Value.TryGetProperty("hide", out var hd) && hd.ValueKind == JsonValueKind.Array)
+                    scope.Hide = new HashSet<string>(hd.EnumerateArray().Select(e => e.GetString() ?? ""));
                 scopes[p.Name] = scope;
             }
         _scopes = scopes;
@@ -274,17 +279,27 @@ public partial class SlateWindow
     // solve, the saved file) ever sees the flag. null = nothing to restore.
     private Action? BeginIsolation(string id)
     {
-        if (!_scopes.TryGetValue(id, out var scope) || scope.Show == null) return null;
+        if (!_scopes.TryGetValue(id, out var scope) || (scope.Show == null && scope.Hide.Count == 0)) return null;
         var doc = HostDocument;
         if (doc == null) return null;
-        var keep = new HashSet<Guid>();
-        foreach (var sid in scope.Show)
-            if (TryGetPreview(sid, out _, out var keepGuid)) keep.Add(keepGuid);
+        // keep: the isolate set (null = no isolate, everything stays).
+        // drop: previews kept to another workspace, hidden here regardless.
+        HashSet<Guid>? keep = null;
+        if (scope.Show != null)
+        {
+            keep = new HashSet<Guid>();
+            foreach (var sid in scope.Show)
+                if (TryGetPreview(sid, out _, out var keepGuid)) keep.Add(keepGuid);
+        }
+        var drop = new HashSet<Guid>();
+        foreach (var sid in scope.Hide)
+            if (TryGetPreview(sid, out _, out var dropGuid)) drop.Add(dropGuid);
         var hidden = new List<Grasshopper.Kernel.IGH_PreviewObject>();
         try
         {
             foreach (var o in doc.Objects)
-                if (o is Grasshopper.Kernel.IGH_PreviewObject p && !p.Hidden && !keep.Contains(o.InstanceGuid))
+                if (o is Grasshopper.Kernel.IGH_PreviewObject p && !p.Hidden
+                    && (drop.Contains(o.InstanceGuid) || (keep != null && !keep.Contains(o.InstanceGuid))))
                 {
                     p.Hidden = true;
                     hidden.Add(p);

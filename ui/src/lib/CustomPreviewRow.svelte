@@ -40,15 +40,30 @@
   // isolated (and focused) previews. Rhino's own viewports are not affected.
   $: isolateOn = slider.isolate === true && previewOn
 
-  // Click: Preview on/off as ever (and out of Isolate). Alt+click: Isolate
-  // on/off, turning Preview on first if it was off.
+  // Only here ("Show Only in This Workspace") is the eye button's fourth
+  // state, the opposite of Isolate: this preview is drawn in this workspace's
+  // viewports and hidden in every other workspace's. The two exclude each
+  // other on a row.
+  $: onlyHereOn = slider.onlyHere === true && previewOn && !isolateOn
+
+  // Click: Preview on/off as ever (and out of Isolate / Only here). Alt+click
+  // cycles on → Isolate → Only here → on, turning Preview on first if it
+  // was off.
   function onEyeClick(e) {
     if (e.altKey) {
-      if (!previewOn) dispatch('change', { field: 'preview', value: true })
-      dispatch('change', { field: 'isolate', value: !isolateOn })
+      if (isolateOn) {
+        dispatch('change', { field: 'isolate', value: false })
+        dispatch('change', { field: 'onlyHere', value: true })
+      } else if (onlyHereOn) {
+        dispatch('change', { field: 'onlyHere', value: false })
+      } else {
+        if (!previewOn) dispatch('change', { field: 'preview', value: true })
+        dispatch('change', { field: 'isolate', value: true })
+      }
       return
     }
     if (slider.isolate) dispatch('change', { field: 'isolate', value: false })
+    if (slider.onlyHere) dispatch('change', { field: 'onlyHere', value: false })
     toggle('preview', previewOn)
   }
   // Focus has its own Isolate, the same way: once a row in a workspace has
@@ -69,7 +84,8 @@
     : focusOn ? 'Focus on — viewport tabs orbit around this. Click to release, Alt+click to isolate in this workspace'
               : 'Focus — make viewport tabs orbit around this preview. Alt+click: only in this workspace'
   $: eyeTitle = isolateOn
-    ? "Isolated — this workspace's viewports show only isolated previews. Alt+click: release, click: hide"
+    ? "Isolated — this workspace's viewports show only isolated previews. Alt+click: show only in this workspace, click: hide"
+    : onlyHereOn ? 'Only here — hidden in every other workspace. Alt+click: release, click: hide'
     : previewOn ? 'Preview on — click to hide in viewports, Alt+click to isolate in this workspace'
                 : 'Preview off — click to show in viewports, Alt+click to isolate in this workspace'
 
@@ -215,8 +231,8 @@
         style={swatchStyle} title={colourTitle} on:click|stopPropagation={openPopup}></button>
 
     <!-- Preview: viewport drawing on/off (Lucide "eye"/"eye-off", ISC license) -->
-    <button class="icon-btn" class:active={previewOn} class:isolate={isolateOn} on:click|stopPropagation={onEyeClick}
-        on:mouseenter={() => hoverHint.set('Click: preview on/off  ·  Alt+click: isolate in this workspace (its viewports show only isolated previews)')}
+    <button class="icon-btn" class:active={previewOn} class:isolate={isolateOn} class:only-here={onlyHereOn} on:click|stopPropagation={onEyeClick}
+        on:mouseenter={() => hoverHint.set('Click: preview on/off  ·  Alt+click: isolate in this workspace, again: show only in this workspace, again: back to on')}
         on:mouseleave={() => hoverHint.set(null)}
         title={eyeTitle}>
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -397,6 +413,10 @@
      "on", drawn heavier. */
   .icon-btn.isolate, .icon-btn.isolate:hover { background: var(--accent); border-color: var(--accent); color: var(--bg); }
   .icon-btn.isolate svg { stroke-width: 2.6; }
+  /* Only here: plain "on" with a thick bottom edge inside the box; the icon
+     moves up a pixel to stay centred in what is left. */
+  .icon-btn.only-here { box-shadow: inset 0 -3px 0 var(--accent); }
+  .icon-btn.only-here svg { transform: translateY(-1px); }
   .icon-btn.swatch.empty  { background: transparent; border-style: dashed; border-color: var(--border); }
   .icon-btn.swatch.linked { cursor: default; }
   .icon-btn.swatch.linked:active { transform: none; }
