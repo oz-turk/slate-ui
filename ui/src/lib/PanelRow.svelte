@@ -202,6 +202,27 @@
   }
   $: inlineTokens = parseInline(slider.value)
 
+  // ── lists (md-style `- item` / `1. item`) ─────────────────────────────────────
+  // Same idea as the emphasis above: the text stays plain, only the formatted
+  // view changes. A line is a list item when it starts with `- ` or with a
+  // number followed by `.` or `)` and a space, so `-5`, `1.5` and a lone `-`
+  // stay as typed. The number is shown as written (no renumbering), one level
+  // only. `lines` is null when the text has no list item at all: the panel then
+  // keeps its single pre-wrapped run, exactly as before.
+  const LIST_RE = /^[ \t]*(-|\d{1,3}[.)])[ \t]+(\S.*)$/
+  function parseLines(text) {
+    const src = String(text ?? '').split(/\r?\n/)
+    let any = false
+    const out = src.map(line => {
+      const m = LIST_RE.exec(line)
+      if (!m) return { tokens: parseInline(line) }
+      any = true
+      return { marker: m[1] === '-' ? '•' : m[1], tokens: parseInline(m[2]) }
+    })
+    return any ? out : null
+  }
+  $: lines = parseLines(slider.value)
+
   // A writable panel in Preview reads as formatted text until it is clicked;
   // the click swaps in the raw textarea (markers visible), blur swaps back.
   // Edit mode always shows the raw textarea, like the header look below.
@@ -357,11 +378,11 @@
           class:align-center={textAlign === 'center'} class:align-right={textAlign === 'right'}
           style={textStyle}><span class="header-text" style={headerClamp}>{wholeHeader.text}</span></div>
     {:else if slider.readOnly}
-      <div class="text-display readonly" bind:this={textEl} style={textStyle}>{#if slider.value}{#each inlineTokens as k}{#if k.b}<strong>{k.t}</strong>{:else if k.i}<em>{k.t}</em>{:else}{k.t}{/if}{/each}{:else}—{/if}</div>
+      <div class="text-display readonly" bind:this={textEl} style={textStyle}>{#if slider.value}{#if lines}{#each lines as ln}<span class="ln" class:li={ln.marker} style={ln.marker ? `--mw: ${ln.marker.length + 1}ch` : ''}>{#if ln.marker}<span class="li-mark">{ln.marker}</span>{/if}{#each ln.tokens as k}{#if k.b}<strong>{k.t}</strong>{:else if k.i}<em>{k.t}</em>{:else}{k.t}{/if}{:else}&#8203;{/each}</span>{/each}{:else}{#each inlineTokens as k}{#if k.b}<strong>{k.t}</strong>{:else if k.i}<em>{k.t}</em>{:else}{k.t}{/if}{/each}{/if}{:else}—{/if}</div>
     {:else if showFormatted}
       <!-- svelte-ignore a11y-no-static-element-interactions -->
       <div class="text-display writable" class:placeholder={!slider.value} bind:this={textEl} style={textStyle}
-          on:click={startEditing}>{#if slider.value}{#each inlineTokens as k}{#if k.b}<strong>{k.t}</strong>{:else if k.i}<em>{k.t}</em>{:else}{k.t}{/if}{/each}{:else}Type text…{/if}</div>
+          on:click={startEditing}>{#if slider.value}{#if lines}{#each lines as ln}<span class="ln" class:li={ln.marker} style={ln.marker ? `--mw: ${ln.marker.length + 1}ch` : ''}>{#if ln.marker}<span class="li-mark">{ln.marker}</span>{/if}{#each ln.tokens as k}{#if k.b}<strong>{k.t}</strong>{:else if k.i}<em>{k.t}</em>{:else}{k.t}{/if}{:else}&#8203;{/each}</span>{/each}{:else}{#each inlineTokens as k}{#if k.b}<strong>{k.t}</strong>{:else if k.i}<em>{k.t}</em>{:else}{k.t}{/if}{/each}{/if}{:else}Type text…{/if}</div>
     {:else}
       <!-- svelte-ignore a11y-no-static-element-interactions -->
       <textarea
@@ -546,6 +567,12 @@
     padding: 6px 8px;
     overflow-y: auto;
   }
+  /* Same thin scrollbar as the dropdown lists (the pane's own thumb is
+     var(--grid), which is this box's fill and would not show). */
+  .text-display::-webkit-scrollbar, .text-input::-webkit-scrollbar             { width: 4px; }
+  .text-display::-webkit-scrollbar-track, .text-input::-webkit-scrollbar-track { background: transparent; }
+  .text-display::-webkit-scrollbar-thumb, .text-input::-webkit-scrollbar-thumb { background: rgba(var(--text-rgb), 0.22); border-radius: 2px; }
+  .text-display::-webkit-scrollbar-thumb:hover, .text-input::-webkit-scrollbar-thumb:hover { background: rgba(var(--text-rgb), 0.4); }
 
   .text-display {
     color: rgba(var(--text-rgb), 0.75);
@@ -565,6 +592,12 @@
   .text-display.writable:hover { background: color-mix(in srgb, var(--text) 5%, var(--grid)); }
   .text-display.writable.placeholder { color: rgba(var(--text-rgb), 0.35); }
   .text-display strong { font-weight: 700; }
+  /* List view (see parseLines): every line is its own block; an item hangs
+     its text to the right of the marker, so a wrapped item stays aligned.
+     --mw is the marker's width in characters (monospace, so `ch` is exact). */
+  .text-display .ln { display: block; }
+  .text-display .ln.li { padding-left: var(--mw); text-indent: calc(-1 * var(--mw)); }
+  .text-display .li-mark { display: inline-block; width: var(--mw); text-indent: 0; color: rgba(var(--text-rgb), 0.45); }
   .text-display em { font-style: italic; }
 
   .text-input {
