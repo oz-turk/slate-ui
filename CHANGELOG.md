@@ -4,7 +4,25 @@ Notable user-facing changes, newest first. Internal refactors and pure repo main
 
 ## Unreleased
 
-- Fix a file reopening with the Slate window maximized after it was saved while the window was minimized. The window's size before it was minimized is saved now.
+## 0.5.0-beta.1 - 2026-12-20
+
+**Beta.** A pre-release for testing: in Rhino's Package Manager it only shows with "Include pre-releases" ticked.
+
+- **Custom Preview:** Alt+click the eye to isolate a preview, or to show it only in the current workspace. Each row has a colour box, and Custom Curve Preview components can be captured too.
+- **Viewport tab:** F zooms to the focused previews, and zoom extents frames only what that viewport shows. Focus can be turned off per viewport.
+- **Text Panel:** `**bold**` and `*italic*` are shown as such, lines starting with `- ` or `1. ` become a list, and panels you can type in look different from read-only ones.
+- **Scenes** also save Graph Mapper graphs (type and grip positions).
+- **Point parameters:** Set Points lets you click new points in Rhino as well as pick existing ones.
+- Capturing a Grasshopper group makes one Slate group per group, and the capture hotkey runs once per press.
+- Triggers get a play/pause button.
+- Ctrl+Space maximizes the pane under the pointer.
+- Rows dragged to another pane or workspace drop where the pointer is.
+- Copies of a row update together.
+- Drop-down lists, tooltips and key hints have Slate's own look; menus are darker, popups stay inside the window, and the workspace strip scrolls.
+- Fix the UI freezing when a second file's layout loaded.
+- Fix MD Slider values outside a 0..1 range. Viewports repaint while a slider is dragged.
+- Fix a file reopening with the Slate window maximized after it was saved while the window was minimized.
+- Fix the viewport view changing after Focus when switching workspaces.
 
 ## 0.4.1 - 2026-11-11 (hotfix)
 
