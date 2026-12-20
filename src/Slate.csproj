@@ -14,6 +14,9 @@
     <LangVersion>11</LangVersion>
     <UseWindowsForms>true</UseWindowsForms>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <!-- Reproducible builds: the same source gives the same output
+         wherever it is built. -->
+    <PathMap>$(MSBuildProjectDirectory)=/_/src</PathMap>
   </PropertyGroup>
 
   <ItemGroup>
