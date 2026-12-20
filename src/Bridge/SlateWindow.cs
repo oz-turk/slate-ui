@@ -3858,11 +3858,39 @@ public partial class SlateWindow : Form
         // server-side in case a stale click still lands mid-round-trip.
         if (param.SourceCount > 0) return;
 
+        var goos = new List<IGH_GeometricGoo>();
+
+        // Points go through GH's own "Set Multiple Points" prompt instead of a
+        // plain object pick: it takes a click anywhere (a new coordinate) as
+        // well as an existing Rhino point (Type option on the command line),
+        // so a point can be made on the spot. Prompt_Plural is protected, so
+        // it is reached by reflection; if that ever fails the object pick
+        // below still runs.
+        var pointPrompt = param is Grasshopper.Kernel.Parameters.Param_Point
+            ? typeof(Grasshopper.Kernel.Parameters.Param_Point).GetMethod("Prompt_Plural", BindingFlags.NonPublic | BindingFlags.Instance)
+            : null;
+        if (pointPrompt != null)
+        {
+            var args = new object?[] { new List<GH_Point>() };
+            object? result;
+            try { result = pointPrompt.Invoke(param, args); }
+            catch { return; }
+            if (!(result is GH_GetterResult gr) || gr != GH_GetterResult.success || !(args[0] is List<GH_Point> picked))
+                return;
+            foreach (var pt in picked)
+            {
+                if (pt == null) continue;
+                // Same rule as below: internalize keeps a detached copy, not
+                // the reference to the Rhino point.
+                goos.Add(internalize && pt.IsReferencedGeometry ? pt.DuplicateGeometry() : pt);
+            }
+        }
+        else
+        {
         var filterResult = RhinoGet.GetMultipleObjects($"Select {kind} for \"{param.NickName}\"", false, PickFilterFor(kind), out var objRefs);
         if (filterResult != Rhino.Commands.Result.Success || objRefs == null || objRefs.Length == 0)
             return;
 
-        var goos = new List<IGH_GeometricGoo>();
         foreach (var objRef in objRefs)
         {
             var referenced = BuildReferencedGoo(objRef, kind);
@@ -3874,6 +3902,7 @@ public partial class SlateWindow : Form
             // live-referenced goo itself is kept, so moving/deleting the
             // Rhino object updates this param on the next solve.
             goos.Add(internalize ? referenced.DuplicateGeometry() : referenced);
+        }
         }
         if (goos.Count == 0) return;
 

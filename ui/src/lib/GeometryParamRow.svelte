@@ -30,7 +30,10 @@
   $: kindLabel = KIND_LABELS[slider.geomKind] ?? 'Geometry'
   $: count     = slider.count ?? 0
   $: wired     = !!slider.wired
-  $: pickLabel = wired ? `${kindLabel} (wired)` : count > 0 ? `${count} object${count === 1 ? '' : 's'}` : `Set ${kindLabel}`
+  // Points use GH's own "Set Multiple Points" prompt (PickGeometryForParam):
+  // new points can be clicked as well as existing ones picked.
+  $: isPoint   = slider.geomKind === 'point'
+  $: pickLabel = wired ? `${kindLabel} (wired)` : count > 0 ? `${count} object${count === 1 ? '' : 's'}` : isPoint ? 'Set Points' : `Set ${kindLabel}`
 
   function pick() {
     if (wired) return
@@ -97,7 +100,7 @@
   <span class="gutter"></span>
 
   <button class="pick" disabled={wired} on:click|stopPropagation={pick}
-      title={wired ? 'Driven by a wired input — internalize to disconnect it and pick from Rhino instead' : `Pick ${kindLabel.toLowerCase()} geometry from Rhino`}>
+      title={wired ? 'Driven by a wired input — internalize to disconnect it and pick from Rhino instead' : isPoint ? 'Click new points in Rhino or pick existing ones (Type option on the command line), Enter to finish' : `Pick ${kindLabel.toLowerCase()} geometry from Rhino`}>
     {pickLabel}
   </button>
 
