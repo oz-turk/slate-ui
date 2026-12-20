@@ -1601,6 +1601,9 @@ public partial class SlateWindow : Form
     // reposition OTHER grips themselves when one moves (Gaussian, Perlin...) —
     // writing back the UI's stale copy of those would fight the graph.
     private static readonly Dictionary<string, (Guid TypeId, List<(double X, double Y)> Grips, int Only)> _latestGraphValues = new();
+    // "Only" marker for a graph value that comes from a scene: every grip is
+    // written (like -1), and the grips are applied after a type switch too.
+    private const int SceneGraphApply = -2;
     private static bool _solveRunning;
     // An apply_scene is waiting for its solve(s) to finish (see OnDocSolutionEnd).
     private static bool _sceneApplyPending;
@@ -2488,7 +2491,15 @@ public partial class SlateWindow : Form
                 // escaping here (a graph type from a plug-in that is not installed,
                 // a third-party graph throwing) would leave the gate closed and Slate
                 // would silently stop applying every later change.
-                try { ApplyGraphValue(gm, kv.Value.TypeId, kv.Value.Grips, kv.Value.Only); }
+                // SceneGraphApply (apply_scene): the saved grips belong to the saved
+                // type, so after a type switch (which ignores the grips that came
+                // with it) they are written in a second pass. A type picked in the
+                // UI must NOT do that: its message still carries the old type's grips.
+                try
+                {
+                    if (ApplyGraphValue(gm, kv.Value.TypeId, kv.Value.Grips, kv.Value.Only) && kv.Value.Only == SceneGraphApply)
+                        ApplyGraphValue(gm, kv.Value.TypeId, kv.Value.Grips, kv.Value.Only);
+                }
                 catch (Exception ex) { Log($"Graph mapper \"{gm.NickName}\": could not apply change — {ex.Message}"); }
             }
         }
@@ -3349,6 +3360,18 @@ public partial class SlateWindow : Form
                                     case "md":
                                         if (scVal.ValueKind == JsonValueKind.Object && _mdSliders.ContainsKey(scId))
                                         { _latestMdValues[scId] = (scVal.GetProperty("x").GetDouble(), scVal.GetProperty("y").GetDouble()); scQueued = true; }
+                                        break;
+                                    case "graph":
+                                        if (scVal.ValueKind == JsonValueKind.Object && _graphMappers.ContainsKey(scId)
+                                            && scVal.TryGetProperty("typeId", out var scType) && Guid.TryParse(scType.GetString(), out var scTypeId)
+                                            && scVal.TryGetProperty("grips", out var scGripsEl) && scGripsEl.ValueKind == JsonValueKind.Array)
+                                        {
+                                            var scGrips = new List<(double X, double Y)>();
+                                            foreach (var sg in scGripsEl.EnumerateArray())
+                                                scGrips.Add((sg.GetProperty("x").GetDouble(), sg.GetProperty("y").GetDouble()));
+                                            _latestGraphValues[scId] = (scTypeId, scGrips, SceneGraphApply);
+                                            scQueued = true;
+                                        }
                                         break;
                                     case "panel":
                                         if (scVal.ValueKind == JsonValueKind.String && _panels.TryGetValue(scId, out var scPanel))

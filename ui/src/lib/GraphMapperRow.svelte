@@ -1,5 +1,6 @@
 <script>
   import ParamIcon from './ParamIcon.svelte'
+  import SceneDot from './SceneDot.svelte'
   import { createEventDispatcher } from 'svelte'
   import { dragTranslateYFor, rowDragOver, rowDragLeave, rowDrop } from './rowDrag.js'
   const dispatch = createEventDispatcher()
@@ -144,7 +145,7 @@
   {/if}
 
   <div class="label">
-    <span class="name" title={slider.name}><ParamIcon {slider} {mode} />{slider.name}</span>
+    <span class="name" title={slider.name}><ParamIcon {slider} {mode} />{slider.name}<SceneDot {slider} /></span>
     <span class="readout">{readGrip ? `X ${fmt(readGrip.x)}` : ' '}</span>
     <span class="readout">{readGrip ? `Y ${fmt(readGrip.y)}` : ' '}</span>
   </div>

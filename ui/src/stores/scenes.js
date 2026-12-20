@@ -7,13 +7,13 @@ import { postToCs, postStateSnapshot, markDirty } from '../lib/ipc.js'
 //
 // v1 records only controls whose value is a plain, settable value: slider,
 // toggle, single-select value list / item picker / Item Selector, colour
-// picker, MD slider, and Text Panels that hold typed input. Buttons, Trigger,
-// Data Dam, geometry, previews, Param Viewer / Path Mapper (actions or
-// visualisation, not values), multi-select lists, wired (read-only) panels
-// and Graph Mapper are left out.
+// picker, MD slider, Graph Mapper (graph type + grip positions) and Text
+// Panels that hold typed input. Buttons, Trigger, Data Dam, geometry,
+// previews, Param Viewer / Path Mapper (actions or visualisation, not
+// values), multi-select lists and wired (read-only) panels are left out.
 const KIND_BY_TYPE = {
   slider: 'num', toggle: 'num', valueList: 'num', itemPicker: 'num', humanValueList: 'num',
-  colourPicker: 'colour', mdSlider: 'md', panel: 'panel'
+  colourPicker: 'colour', mdSlider: 'md', graphMapper: 'graph', panel: 'panel'
 }
 
 function recordable(s) {
@@ -21,6 +21,7 @@ function recordable(s) {
   if (!kind || s.value === undefined || s.value === null) return null
   if (s.multiSelect) return null
   if (s.type === 'panel' && s.readOnly) return null
+  if (kind === 'graph' && !s.value.typeId) return null   // fresh mapper, no graph picked yet
   return kind
 }
 
@@ -76,7 +77,13 @@ export function pruneOrphanScenes() {
 
 // Booleans (toggle state pushed from C#) travel as 0/1 — the wire format of
 // slider_change / apply_scene is a number.
-const norm = (kind, v) => kind === 'num' && typeof v === 'boolean' ? (v ? 1 : 0) : v
+// A graph keeps only what defines it (type + grip positions); the drawn path
+// and the grip constraints the live value also carries are derived.
+const norm = (kind, v) => {
+  if (kind === 'num' && typeof v === 'boolean') return v ? 1 : 0
+  if (kind === 'graph') return { typeId: v.typeId, grips: (v.grips ?? []).map(g => ({ x: g.x, y: g.y })) }
+  return v
+}
 
 let _n = 0
 const newSceneId = () => 'scene_' + Date.now() + '_' + (++_n)
@@ -170,7 +177,15 @@ export function runSceneAction(action, target) {
 // tolerance, everything else by content.
 function sameValue(a, b) {
   if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) < 1e-6
+  if (a?.grips && b?.grips) return sameGraph(a, b)
   return a === b || JSON.stringify(a) === JSON.stringify(b)
+}
+
+// Grips compare with a looser tolerance: GH may nudge them when it applies
+// its own constraints, and an exact match would leave the scene "modified".
+function sameGraph(a, b) {
+  if (a.typeId !== b.typeId || a.grips.length !== b.grips.length) return false
+  return a.grips.every((g, i) => Math.abs(g.x - b.grips[i].x) < 1e-4 && Math.abs(g.y - b.grips[i].y) < 1e-4)
 }
 
 function diffScene(scene) {
