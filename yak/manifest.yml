@@ -1,6 +1,6 @@
 ---
 name: Slate
-version: 0.4.1
+version: 0.5.0-beta.1
 authors:
 - oz-turk
 description: Modern control panel for Grasshopper.
