@@ -215,14 +215,14 @@ public partial class SlateWindow
                 break;
             case "view":
                 SetNamedView(vc, value.GetString() ?? "Perspective");
-                vp.ZoomExtents();
+                ZoomToShown(id, vp);
                 break;
             case "projection":
                 if (value.GetString() == "parallel") vp.ChangeToParallelProjection(true);
                 else vp.ChangeToPerspectiveProjection(true, 50);
                 break;
             case "zoomExtents":
-                vp.ZoomExtents();
+                ZoomToShown(id, vp);
                 break;
             case "zoomFocus":
                 // The viewport button, the menu item and 'F' all end here.
@@ -231,7 +231,7 @@ public partial class SlateWindow
                 var box = FocusBox(id);
                 // Nothing focused: frame the whole model, like the Focus button.
                 if (box.IsValid) vp.ZoomBoundingBox(box);
-                else vp.ZoomExtents();
+                else ZoomToShown(id, vp);
                 break;
             case "grid":       vp.ConstructionGridVisible = value.GetBoolean(); break;
             case "cplaneAxes": vp.ConstructionAxesVisible = value.GetBoolean(); break;
@@ -310,6 +310,52 @@ public partial class SlateWindow
         return () => { foreach (var p in hidden) { try { p.Hidden = false; } catch { } } };
     }
 
+    // Zoom extents for ONE Slate viewport: frames what that viewport draws.
+    // Rhino's own ZoomExtents takes every GH preview, so a preview this
+    // viewport hides (isolate, or kept to another workspace) still pulled the
+    // frame off-centre; flagging it Hidden for the call did not change
+    // Rhino's box. So the box is built here: the Rhino document's visible
+    // objects plus the previews this viewport shows.
+    private void ZoomToShown(string id, RhinoViewport vp)
+    {
+        var box = BoundingBox.Empty;
+        try
+        {
+            _scopes.TryGetValue(id, out var scope);
+            HashSet<Guid>? keep = null;
+            var drop = new HashSet<Guid>();
+            if (scope?.Show != null)
+            {
+                keep = new HashSet<Guid>();
+                foreach (var sid in scope.Show)
+                    if (TryGetPreview(sid, out _, out var keepGuid)) keep.Add(keepGuid);
+            }
+            if (scope != null)
+                foreach (var sid in scope.Hide)
+                    if (TryGetPreview(sid, out _, out var dropGuid)) drop.Add(dropGuid);
+
+            var doc = HostDocument;
+            if (doc != null)
+                foreach (var o in doc.Objects)
+                    if (o is Grasshopper.Kernel.IGH_PreviewObject p && !p.Hidden && p.IsPreviewCapable
+                        && !drop.Contains(o.InstanceGuid) && (keep == null || keep.Contains(o.InstanceGuid)))
+                    {
+                        var b = p.ClippingBox;
+                        if (b.IsValid) box.Union(b);
+                    }
+            var rhinoDoc = Rhino.RhinoDoc.ActiveDoc;
+            if (rhinoDoc != null)
+                foreach (var ro in rhinoDoc.Objects)
+                {
+                    var b = ro.Geometry?.GetBoundingBox(false) ?? BoundingBox.Unset;
+                    if (b.IsValid) box.Union(b);
+                }
+        }
+        catch { box = BoundingBox.Unset; }
+        if (box.IsValid) vp.ZoomBoundingBox(box);
+        else vp.ZoomExtents();
+    }
+
     // Frames what's focused in every open viewport (view direction kept).
     // Besides the Focus button, a scene apply ends here once its solve is done:
     // a scene can build a model of a very different size or place, and the old
@@ -325,7 +371,7 @@ public partial class SlateWindow
             if (!box.IsValid && !extentsIfNone) continue;
             var vp = kv.Value.Cam;
             if (box.IsValid) vp.ZoomBoundingBox(box);
-            else vp.ZoomExtents();
+            else ZoomToShown(kv.Key, vp);
             kv.Value.Refresh();
             PostViewportState(kv.Key, kv.Value);
         }
