@@ -396,19 +396,17 @@
         label: `${previewIso ? '✓' : ' '} Isolate Preview in This Workspace   (Alt+click)`,
         action: () => {
           if (!previewIso && slider.preview === false) onCustomPreviewChange(slider.id, { field: 'preview', value: true })
-          if (!previewIso && slider.onlyHere) onCustomPreviewChange(slider.id, { field: 'onlyHere', value: false })
           onCustomPreviewChange(slider.id, { field: 'isolate', value: !previewIso })
         }
       })
-      // The opposite of Isolate: this preview is drawn in this workspace's
-      // viewports and in no other workspace's (viewportScopes, `hide`). The
-      // eye button's fourth state; excludes Isolate on the same row.
-      const onlyHere = slider.onlyHere && slider.preview !== false && !previewIso
+      // The other way round: this preview is drawn in this workspace's
+      // viewports and in no other workspace's (viewportScopes, `hide`).
+      // Independent of Isolate: a row can have both.
+      const onlyHere = slider.onlyHere && slider.preview !== false
       items.push({
         label: `${onlyHere ? '✓' : ' '} Show Only in This Workspace   (Alt+click twice)`,
         action: () => {
           if (!onlyHere && slider.preview === false) onCustomPreviewChange(slider.id, { field: 'preview', value: true })
-          if (!onlyHere && slider.isolate) onCustomPreviewChange(slider.id, { field: 'isolate', value: false })
           onCustomPreviewChange(slider.id, { field: 'onlyHere', value: !onlyHere })
         }
       })
@@ -1578,7 +1576,24 @@
     edgeZone = null
   }
 
+  // A tab dragged over its own pane can split that pane, as long as another
+  // tab stays behind. It never gets the centre zone (it is already here), and
+  // the tab bar is left to TabBar's own reorder handling.
+  $: selfSplitDrag = !!$tabDrag && $tabDrag.fromPaneId === paneId && tabs.length > 1
+
   function onPaneDragOver(e) {
+    if (selfSplitDrag) {
+      if (!paneEl) return
+      const rect = paneEl.getBoundingClientRect()
+      const headerBottom = headerEl ? headerEl.getBoundingClientRect().bottom : rect.top
+      if (e.clientY <= headerBottom) { edgeZone = null; return }
+      const x = (e.clientX - rect.left) / rect.width
+      const y = (e.clientY - headerBottom) / Math.max(1, rect.bottom - headerBottom)
+      const edge = 0.2
+      edgeZone = x < edge ? 'left' : x > 1 - edge ? 'right' : y < edge ? 'top' : y > 1 - edge ? 'bottom' : null
+      if (edgeZone) e.preventDefault()
+      return
+    }
     const isTabDrag  = $tabDrag  && $tabDrag.fromPaneId  !== paneId
     const isItemDrag = $itemDrag && $itemDrag.fromPaneId !== paneId
     if (!isTabDrag && !isItemDrag) return
@@ -1608,7 +1623,8 @@
 
   function onPaneDrop(e) {
     e.preventDefault()
-    if ($tabDrag && $tabDrag.fromPaneId !== paneId && edgeZone) {
+    if (selfSplitDrag && !edgeZone) return
+    if ($tabDrag && ($tabDrag.fromPaneId !== paneId || selfSplitDrag) && edgeZone) {
       const { tabId, fromPaneId, fromWorkspaceId } = $tabDrag
       const toWorkspaceId = get(activeWorkspaceId)
       if (edgeZone === 'center') {
@@ -1670,7 +1686,7 @@
   const ownPaneId = paneId
   onDestroy(() => { if (get(maximizedPaneId) === ownPaneId) maximizedPaneId.set(null) })
 
-  $: isDropTarget       = isDraggingTab && $tabDrag?.fromPaneId !== paneId
+  $: isDropTarget       = (isDraggingTab && $tabDrag?.fromPaneId !== paneId) || (selfSplitDrag && !!edgeZone)
   $: crossPaneItemDrag  = $itemDrag !== null && $itemDrag.fromPaneId !== paneId
 </script>
 

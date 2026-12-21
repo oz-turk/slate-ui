@@ -62,6 +62,7 @@
     { keys: ['Ctrl', '1–9'],  desc: 'Switch workspace' },
     { keys: ['f'],            desc: 'Zoom viewport under mouse to what is focused' },
     { keys: ['Ctrl', 'Z'],    desc: 'Undo', critical: true },
+    { keys: ['Ctrl', 'Y'],    desc: 'Redo (also Ctrl + Shift + Z)' },
     { keys: ['Ctrl', 'Scroll'], desc: 'Zoom the UI (WebView2 default)' },
     { keys: ['Ctrl', 'drag'], desc: 'Snap resize to slider-row size' },
     { keys: ['Alt', 'window corner drag'], desc: 'Add a pane at the edge without disturbing the rest of the layout' },

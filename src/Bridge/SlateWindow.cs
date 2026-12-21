@@ -3377,12 +3377,40 @@ public partial class SlateWindow : Form
                                         if (scVal.ValueKind == JsonValueKind.String && _panels.TryGetValue(scId, out var scPanel))
                                         { scPanel.SetUserText(scVal.GetString() ?? ""); scPanel.ExpireSolution(false); scPanels = true; }
                                         break;
+                                    // CheckList selection: the wanted set of item indices.
+                                    // Written here (not through _latestValues, which holds
+                                    // one number per id and means "toggle this index" for a
+                                    // CheckList); solved with the panels' ScheduleSolution.
+                                    case "multi":
+                                        if (scVal.ValueKind == JsonValueKind.Array)
+                                        {
+                                            var scWant = new HashSet<int>();
+                                            foreach (var sm in scVal.EnumerateArray())
+                                                if (sm.ValueKind == JsonValueKind.Number) scWant.Add(sm.GetInt32());
+                                            if (_valueLists.TryGetValue(scId, out var scVl) && IsMultiSelectMode(scVl.ListMode))
+                                            {
+                                                for (int si = 0; si < scVl.ListItems.Count; si++)
+                                                    if (scVl.ListItems[si].Selected != scWant.Contains(si)) scVl.ToggleItem(si);
+                                                scVl.ExpireSolution(false); scPanels = true;
+                                            }
+                                            else if (_humanValueLists.TryGetValue(scId, out var scHvl))
+                                            {
+                                                var (scOpts, scCur, scMulti, _, _) = GetHumanListItems(scHvl);
+                                                if (scMulti && scCur is List<int> scHave)
+                                                {
+                                                    for (int si = 0; si < scOpts.Count; si++)
+                                                        if (scHave.Contains(si) != scWant.Contains(si)) SelectOrToggleHumanItem(scHvl, si);
+                                                    scHvl.ExpireSolution(false); scPanels = true;
+                                                }
+                                            }
+                                        }
+                                        break;
                                 }
                             }
                         }
                         if (scQueued || scPanels) _sceneApplyPending = true;
                         if (scQueued) { if (!_solveRunning) { _solveRunning = true; ApplyLatestValues(); } }
-                        else if (scPanels) _hostDocument?.ScheduleSolution(1, null);
+                        if (scPanels && !scQueued) _hostDocument?.ScheduleSolution(1, null);
                     }
                     break;
 

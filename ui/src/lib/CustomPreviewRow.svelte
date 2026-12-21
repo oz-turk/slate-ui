@@ -40,22 +40,26 @@
   // isolated (and focused) previews. Rhino's own viewports are not affected.
   $: isolateOn = slider.isolate === true && previewOn
 
-  // Only here ("Show Only in This Workspace") is the eye button's fourth
-  // state, the opposite of Isolate: this preview is drawn in this workspace's
-  // viewports and hidden in every other workspace's. The two exclude each
-  // other on a row.
-  $: onlyHereOn = slider.onlyHere === true && previewOn && !isolateOn
+  // Only here ("Show Only in This Workspace") works the other way round:
+  // this preview is drawn in this workspace's viewports and hidden in every
+  // other workspace's. Independent of Isolate, so a row can have both: the
+  // eye button then shows half of each look.
+  $: onlyHereOn = slider.onlyHere === true && previewOn
+  $: bothOn = isolateOn && onlyHereOn
 
   // Click: Preview on/off as ever (and out of Isolate / Only here). Alt+click
-  // cycles on → Isolate → Only here → on, turning Preview on first if it
-  // was off.
+  // cycles on → Isolate → Only here → both → on, turning Preview on first
+  // if it was off.
   function onEyeClick(e) {
     if (e.altKey) {
-      if (isolateOn) {
+      if (bothOn) {
+        dispatch('change', { field: 'isolate', value: false })
+        dispatch('change', { field: 'onlyHere', value: false })
+      } else if (isolateOn) {
         dispatch('change', { field: 'isolate', value: false })
         dispatch('change', { field: 'onlyHere', value: true })
       } else if (onlyHereOn) {
-        dispatch('change', { field: 'onlyHere', value: false })
+        dispatch('change', { field: 'isolate', value: true })
       } else {
         if (!previewOn) dispatch('change', { field: 'preview', value: true })
         dispatch('change', { field: 'isolate', value: true })
@@ -83,9 +87,11 @@
     ? "Focus isolated — this workspace's viewports orbit around its isolated rows only. Alt+click: release, click: focus off"
     : focusOn ? 'Focus on — viewport tabs orbit around this. Click to release, Alt+click to isolate in this workspace'
               : 'Focus — make viewport tabs orbit around this preview. Alt+click: only in this workspace'
-  $: eyeTitle = isolateOn
+  $: eyeTitle = bothOn
+    ? 'Isolated and only here — the only preview this workspace shows, hidden in every other workspace. Alt+click: release, click: hide'
+    : isolateOn
     ? "Isolated — this workspace's viewports show only isolated previews. Alt+click: show only in this workspace, click: hide"
-    : onlyHereOn ? 'Only here — hidden in every other workspace. Alt+click: release, click: hide'
+    : onlyHereOn ? 'Only here — hidden in every other workspace. Alt+click: isolate as well, click: hide'
     : previewOn ? 'Preview on — click to hide in viewports, Alt+click to isolate in this workspace'
                 : 'Preview off — click to show in viewports, Alt+click to isolate in this workspace'
 
@@ -231,11 +237,21 @@
         style={swatchStyle} title={colourTitle} on:click|stopPropagation={openPopup}></button>
 
     <!-- Preview: viewport drawing on/off (Lucide "eye"/"eye-off", ISC license) -->
-    <button class="icon-btn" class:active={previewOn} class:isolate={isolateOn} class:only-here={onlyHereOn} on:click|stopPropagation={onEyeClick}
-        on:mouseenter={() => hoverHint.set('Click: preview on/off  ·  Alt+click: isolate in this workspace, again: show only in this workspace, again: back to on')}
+    <button class="icon-btn" class:active={previewOn} class:isolate={isolateOn && !bothOn} class:only-here={onlyHereOn && !bothOn} class:both={bothOn} on:click|stopPropagation={onEyeClick}
+        on:mouseenter={() => hoverHint.set('Click: preview on/off  ·  Alt+click: isolate in this workspace, again: show only in this workspace, again: both, again: back to on')}
         on:mouseleave={() => hoverHint.set(null)}
         title={eyeTitle}>
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      {#if bothOn}
+        <!-- Both: the button is split down the middle. Left half is the
+             Isolate look (solid accent, heavy icon), right half the Only here
+             look (plain "on" with the thick bottom edge). The same eye is
+             drawn twice, each copy clipped to its own half. -->
+        <svg class="half iso" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      {/if}
+      <svg class:half={bothOn} class:here={bothOn} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         {#if previewOn}
           <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z" />
           <circle cx="12" cy="12" r="3" />
@@ -417,6 +433,24 @@
      moves up a pixel to stay centred in what is left. */
   .icon-btn.only-here { box-shadow: inset 0 -3px 0 var(--accent); }
   .icon-btn.only-here svg { transform: translateY(-1px); }
+  /* Both: split along the diagonal, half of each look, with a clear cut
+     between them. Top-left triangle is Isolate, bottom-right is Only here
+     (so its thick bottom edge keeps the whole width). The two eye copies
+     sit on top of each other, each clipped to its own triangle, a little
+     short of the cut. */
+  .icon-btn.both, .icon-btn.both:hover {
+    position: relative;
+    border-color: var(--accent);
+    background:
+      linear-gradient(var(--accent), var(--accent)) left bottom / 100% 3px no-repeat,
+      linear-gradient(to bottom right,
+        var(--accent) calc(50% - 1px),
+        var(--bg) calc(50% - 1px), var(--bg) calc(50% + 1px),
+        rgba(var(--accent-rgb), 0.4) calc(50% + 1px));
+  }
+  .icon-btn.both svg.half { position: absolute; left: 50%; top: 50%; margin: -6px 0 0 -6px; }
+  .icon-btn.both svg.half.iso  { color: var(--bg);   clip-path: polygon(0 0, calc(100% - 1.5px) 0, 0 calc(100% - 1.5px)); }
+  .icon-btn.both svg.half.here { color: var(--text); clip-path: polygon(100% 1.5px, 100% 100%, 1.5px 100%); }
   .icon-btn.swatch.empty  { background: transparent; border-style: dashed; border-color: var(--border); }
   .icon-btn.swatch.linked { cursor: default; }
   .icon-btn.swatch.linked:active { transform: none; }

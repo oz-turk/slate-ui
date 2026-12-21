@@ -521,8 +521,9 @@ function collectBySourceFromGroups(groups, sourceId, out) {
 //   hide           source ids this workspace never draws: previews a row in
 //                  ANOTHER workspace keeps to itself ("Show Only in This
 //                  Workspace", onlyHere, set per row like Isolate). A preview
-//                  marked in several workspaces shows in each of them. Left
-//                  out when there is nothing to hide.
+//                  marked in several workspaces shows in each of them. A row
+//                  can be isolated as well: the two do not exclude each
+//                  other. Left out when there is nothing to hide.
 //   ws             the workspace id.
 export function viewportScopes(wss) {
   const allFocus = new Set()
@@ -535,7 +536,7 @@ export function viewportScopes(wss) {
       if (s.focus) allFocus.add(id)
       if (s.focus && s.focusIsolate) focusIso.add(id)
       if (s.isolate && s.preview !== false) isolate.add(id)
-      if (s.onlyHere && !s.isolate && s.preview !== false) { only.add(id); onlyAnywhere.add(id) }
+      if (s.onlyHere && s.preview !== false) { only.add(id); onlyAnywhere.add(id) }
     }
     const visitGroups = gs => { for (const g of gs) { g.sliders.forEach(visit); visitGroups(g.groups ?? []) } }
     for (const leaf of allLeaves(w.layout))

@@ -1,5 +1,5 @@
 import { get } from 'svelte/store'
-import { workspaces, allLeaves } from './layout.js'
+import { workspaces, allLeaves, syncControl } from './layout.js'
 import { scenes, activeSceneId, modifiedIds, applyingSceneId } from './sceneStore.js'
 import { postToCs, postStateSnapshot, markDirty } from '../lib/ipc.js'
 
@@ -10,7 +10,14 @@ import { postToCs, postStateSnapshot, markDirty } from '../lib/ipc.js'
 // picker, MD slider, Graph Mapper (graph type + grip positions) and Text
 // Panels that hold typed input. Buttons, Trigger, Data Dam, geometry,
 // previews, Param Viewer / Path Mapper (actions or visualisation, not
-// values), multi-select lists and wired (read-only) panels are left out.
+// values) and wired (read-only) panels are left out.
+//
+// Added later (older scenes simply have no entry, so they leave these alone):
+//   multi    a CheckList's selection, as a sorted array of item indices.
+//   preview  a Custom Preview's eye (shown / hidden), shared by its copies.
+//   rowvis   a Custom Preview row's Isolate and "only in this workspace"
+//            states. These belong to one row, not to the GH object, so the
+//            entry is keyed 'row:' + the row's own id.
 const KIND_BY_TYPE = {
   slider: 'num', toggle: 'num', valueList: 'num', itemPicker: 'num', humanValueList: 'num',
   colourPicker: 'colour', mdSlider: 'md', graphMapper: 'graph', panel: 'panel'
@@ -19,11 +26,13 @@ const KIND_BY_TYPE = {
 function recordable(s) {
   const kind = KIND_BY_TYPE[s.type ?? 'slider']
   if (!kind || s.value === undefined || s.value === null) return null
-  if (s.multiSelect) return null
+  if (s.multiSelect) return (s.type === 'valueList' || s.type === 'humanValueList') && Array.isArray(s.value) ? 'multi' : null
   if (s.type === 'panel' && s.readOnly) return null
   if (kind === 'graph' && !s.value.typeId) return null   // fresh mapper, no graph picked yet
   return kind
 }
+
+const ROW_KEY = 'row:'
 
 // Live value of every recordable control, keyed by sourceId (Alt-drag copies
 // share it, so one entry per underlying GH object).
@@ -31,8 +40,14 @@ function collectCurrent() {
   const out = {}
   const visit = (sliders, groups) => {
     for (const s of sliders ?? []) {
+      const src = s.sourceId ?? s.id
+      if (s.type === 'customPreview') {
+        out[src] = { kind: 'preview', value: s.preview !== false, dot: src }
+        out[ROW_KEY + s.id] = { kind: 'rowvis', value: { isolate: s.isolate === true, onlyHere: s.onlyHere === true }, dot: src }
+        continue
+      }
       const kind = recordable(s)
-      if (kind) out[s.sourceId ?? s.id] = { kind, value: s.value }
+      if (kind) out[src] = { kind, value: s.value, dot: src }
     }
     for (const g of groups ?? []) visit(g.sliders, g.groups)
   }
@@ -46,7 +61,10 @@ function collectCurrent() {
 function collectAllIds() {
   const ids = new Set()
   const visit = (sliders, groups) => {
-    for (const s of sliders ?? []) ids.add(s.sourceId ?? s.id)
+    for (const s of sliders ?? []) {
+      ids.add(s.sourceId ?? s.id)
+      if (s.type === 'customPreview') ids.add(ROW_KEY + s.id)
+    }
     for (const g of groups ?? []) visit(g.sliders, g.groups)
   }
   for (const w of get(workspaces))
@@ -75,6 +93,26 @@ export function pruneOrphanScenes() {
   })
 }
 
+// Scenes saved before check lists and preview visibility were recorded have no
+// entry for them, so applying one left those controls wherever the last scene
+// put them (an eye closed by a new scene stayed closed in every old one). Run
+// once per file, on the first load in a version that records them: every such
+// scene gets the value the control has right now. See SCENE_FORMAT in ipc.js.
+export function backfillScenes() {
+  const current = Object.entries(collectCurrent()).filter(([, c]) => c.kind === 'multi' || c.kind === 'preview' || c.kind === 'rowvis')
+  if (!current.length) return
+  scenes.update(list => {
+    let changed = false
+    const next = list.map(s => {
+      const add = current.filter(([key]) => !(key in (s.values ?? {})))
+      if (!add.length) return s
+      changed = true
+      return { ...s, values: { ...s.values, ...Object.fromEntries(add.map(([key, c]) => [key, norm(c.kind, c.value)])) } }
+    })
+    return changed ? next : list
+  })
+}
+
 // Booleans (toggle state pushed from C#) travel as 0/1 — the wire format of
 // slider_change / apply_scene is a number.
 // A graph keeps only what defines it (type + grip positions); the drawn path
@@ -82,6 +120,7 @@ export function pruneOrphanScenes() {
 const norm = (kind, v) => {
   if (kind === 'num' && typeof v === 'boolean') return v ? 1 : 0
   if (kind === 'graph') return { typeId: v.typeId, grips: (v.grips ?? []).map(g => ({ x: g.x, y: g.y })) }
+  if (kind === 'multi') return [...v].sort((a, b) => a - b)
   return v
 }
 
@@ -133,8 +172,23 @@ export function deleteScene(id) {
 export function applyScene(id) {
   const scene = get(scenes).find(s => s.id === id)
   if (!scene) return { applied: 0, skipped: 0 }
-  const { items, skipped } = diffScene(scene)
+  const { items: all, skipped } = diffScene(scene)
+  const wasActive = get(activeSceneId) === id
   activeSceneId.set(id)
+  // Custom Preview visibility is Slate's own state (plus the native Hidden
+  // flag for the eye): applied here, not through apply_scene.
+  const local = all.filter(i => i.kind === 'preview' || i.kind === 'rowvis')
+  const items = all.filter(i => i.kind !== 'preview' && i.kind !== 'rowvis').map(({ id, kind, value }) => ({ id, kind, value }))
+  for (const it of local) {
+    if (it.kind === 'preview') {
+      syncControl(it.id, { preview: it.value })
+      postToCs({ type: 'custompreview_change', id: it.id, field: 'preview', value: it.value })
+    } else {
+      patchRow(it.id.slice(ROW_KEY.length), it.value)
+    }
+  }
+  // Which scene is active is saved in the .gh, and so is the visibility.
+  if (local.length || !wasActive) { postStateSnapshot(); markDirty() }
   if (items.length) {
     pendingUntil = Date.now() + APPLY_PENDING_MS
     postToCs({ type: 'apply_scene', items })
@@ -144,7 +198,20 @@ export function applyScene(id) {
     clearTimeout(applyingTimer)
     applyingTimer = setTimeout(() => applyingSceneId.set(null), APPLYING_MAX_MS)
   }
-  return { applied: items.length, skipped }
+  return { applied: all.length, skipped }
+}
+
+// Patches ONE row by its own id (not every copy of the control).
+function patchRow(rowId, patch) {
+  const inGroups = groups => (groups ?? []).map(g => ({
+    ...g,
+    sliders: g.sliders.map(s => s.id === rowId ? { ...s, ...patch } : s),
+    groups: inGroups(g.groups)
+  }))
+  const inNode = n => n.type === 'leaf'
+    ? { ...n, tabs: n.tabs.map(t => ({ ...t, sliders: t.sliders.map(s => s.id === rowId ? { ...s, ...patch } : s), groups: inGroups(t.groups) })) }
+    : { ...n, a: inNode(n.a), b: inNode(n.b) }
+  workspaces.update(list => list.map(w => ({ ...w, layout: inNode(w.layout) })))
 }
 
 const APPLYING_MAX_MS = 120000
@@ -194,9 +261,11 @@ function diffScene(scene) {
   let skipped = 0
   for (const [cid, saved] of Object.entries(scene.values ?? {})) {
     const cur = current[cid]
-    if (!cur) { skipped++; continue }
+    // A row that is gone only loses its own Isolate state: not worth a
+    // "control not found" (its preview entry reports the control itself).
+    if (!cur) { if (!cid.startsWith(ROW_KEY)) skipped++; continue }
     if (sameValue(norm(cur.kind, cur.value), saved)) continue
-    items.push({ id: cid, kind: cur.kind, value: saved })
+    items.push({ id: cid, kind: cur.kind, value: saved, dot: cur.dot })
   }
   return { items, skipped }
 }
@@ -227,7 +296,7 @@ function setModified(next) {
 function refreshModified() {
   const scene = get(scenes).find(s => s.id === get(activeSceneId))
   if (!scene) { setModified(EMPTY); return }
-  const ids = new Set(diffScene(scene).items.map(i => i.id))
+  const ids = new Set(diffScene(scene).items.map(i => i.dot ?? i.id))
   if (applyPending()) {
     if (ids.size === 0) pendingUntil = 0
     setModified(EMPTY)

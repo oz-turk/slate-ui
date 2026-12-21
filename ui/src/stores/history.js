@@ -6,6 +6,7 @@ import { postToCs, postStateSnapshot, markDirty } from '../lib/ipc.js'
 export const undoLimit = writable(50)
 
 let stack     = []   // past states, oldest → newest; each is {workspaces, activeWorkspaceId}
+let redoStack = []   // states undone since the last user edit, oldest → newest
 let baseline, baselineJson   // last recorded state + its workspaces JSON (compared often, so cached)
 let timer     = null
 let suppressed = false
@@ -66,6 +67,10 @@ function settle() {
   stack.push(baseline)
   const limit = get(undoLimit)
   while (stack.length > limit) stack.shift()
+  // A new edit ends the redo chain. Resize and GH-side sync steps don't: the
+  // solve that follows an undo often syncs a result panel, and that must not
+  // throw away what was just undone.
+  if (edited) redoStack = []
   setBaseline(current, json)
   if (edited && !sent) markDirty()   // fallback; normally already sent in scheduleSettle
 }
@@ -136,14 +141,36 @@ function pushChangedValues(before, after) {
   }
 }
 
+// Swap the current state for `target`, parking the current one on `park`.
+function swapTo(target, park) {
+  const before = get(workspaces)
+  park.push(snapshot())
+  suppressDuring(() => restoreWorkspaces(target.workspaces, target.activeWorkspaceId))
+  pushChangedValues(before, get(workspaces))
+  postStateSnapshot()
+  markDirty()
+}
+
 export function undo() {
   clearTimeout(timer)
   settle()   // flush a pending-but-not-yet-recorded change first, so undo always reverts the last real action
   const prev = stack.pop()
-  if (!prev) return
-  const before = get(workspaces)
-  suppressDuring(() => restoreWorkspaces(prev.workspaces, prev.activeWorkspaceId))
-  pushChangedValues(before, get(workspaces))
-  postStateSnapshot()
-  markDirty()
+  if (prev) swapTo(prev, redoStack)
+}
+
+export function redo() {
+  clearTimeout(timer)
+  settle()   // a pending user edit clears redoStack here, so redo never overwrites it
+  const next = redoStack.pop()
+  if (next) swapTo(next, stack)
+}
+
+// Another document's state is about to be loaded: its history starts empty.
+// Without this, Ctrl+Z after switching .gh files brought back the previous
+// file's panel.
+export function clearHistory() {
+  clearTimeout(timer)
+  stack = []
+  redoStack = []
+  editedSinceSettle = false
 }

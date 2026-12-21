@@ -6,7 +6,7 @@ import { writable, derived } from 'svelte/store'
 // it in the state snapshot without an import cycle with scenes.js.
 export const scenes = writable([])
 
-// Last scene applied or saved in this session. Not persisted.
+// Last scene applied or saved. Saved in the .gh with the scenes (ipc.js).
 export const activeSceneId = writable(null)
 
 // Scene whose apply is still solving in GH (spinner in the Scenes menu);

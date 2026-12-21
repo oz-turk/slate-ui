@@ -13,11 +13,11 @@
     posAppend, applyWindowEdgeResize, orderedItems, MIN_PANE_SIZE
   } from './stores/layout.js'
   import { ACCENTS, accent, iconCatalog, mode, pinned, theme, deleteRequest, captureRequest, settingsOpen, clearSelectionTick, groupSelectionTick, hoverHint, draggingControl, altHeld, ctrlHeld, fullscreenTreeId, maximizedPaneId, paramViewerItemsCache, allowMultipleCaptures, showParamIcons, iconKeys, iconImages, docStatus, saveFlash, strataAvailable, strataStatus, strataAnalysis, strataActivity } from './stores/uiState.js'
-  import { undo, suppressDuring, asResizeChange, asSyncChange } from './stores/history.js'
+  import { undo, redo, clearHistory, suppressDuring, asResizeChange, asSyncChange } from './stores/history.js'
   import { postToCs, postStateSnapshot, saveDocument } from './lib/ipc.js'
   import { installTooltips } from './lib/tooltip.js'
   import { scenes, activeSceneId } from './stores/sceneStore.js'
-  import { pruneOrphanScenes, runSceneAction, sceneApplied } from './stores/scenes.js'
+  import { pruneOrphanScenes, backfillScenes, runSceneAction, sceneApplied } from './stores/scenes.js'
 
   // Driven from the theme store directly rather than var(--panel-bg) — that
   // var kept resolving to something dark in light mode for this specific
@@ -306,10 +306,10 @@
 
       if (isTextEditable(document.activeElement)) return
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault()
-        undo()
-        return
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const k = e.key.toLowerCase()
+        if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); return }
+        if (k === 'z') { e.preventDefault(); undo(); return }
       }
 
       if ((e.ctrlKey || e.metaKey) && e.key >= '1' && e.key <= '9') {
@@ -915,6 +915,8 @@
       const rawScaleY = msg.savedWinH ? winH / msg.savedWinH : 1
       const scaleX = Math.abs(rawScaleX - 1) < 0.01 ? 1 : rawScaleX
       const scaleY = Math.abs(rawScaleY - 1) < 0.01 ? 1 : rawScaleY
+      // The steps recorded so far belong to the document that was open before.
+      clearHistory()
       suppressDuring(() => {
         if (msg.workspaces) {
           restoreWorkspaces(
@@ -938,7 +940,9 @@
       // Per-document; files saved before scenes existed have no field -> empty.
       scenes.set(Array.isArray(msg.scenes) ? msg.scenes : [])
       pruneOrphanScenes()
-      activeSceneId.set(null)
+      if ((msg.sceneFormat ?? 1) < 2) backfillScenes()
+      // Files saved before this was stored have no field -> none active.
+      activeSceneId.set(get(scenes).some(s => s.id === msg.activeSceneId) ? msg.activeSceneId : null)
       postStateSnapshot()
       hideSplash()
     }

@@ -1,14 +1,18 @@
 import { get } from 'svelte/store'
 import { workspaces, activeWorkspaceId } from '../stores/layout.js'
 import { theme, showParamIcons } from '../stores/uiState.js'
-import { scenes } from '../stores/sceneStore.js'
+import { scenes, activeSceneId } from '../stores/sceneStore.js'
+
+// 2: scenes also record check lists and Custom Preview visibility. A file
+// saved with an older format is filled in once on load (backfillScenes).
+export const SCENE_FORMAT = 2
 
 export function postToCs(obj) {
   window.chrome?.webview?.postMessage(obj)
 }
 
 export function postStateSnapshot() {
-  postToCs({ type: 'state_snapshot', workspaces: get(workspaces), activeWorkspaceId: get(activeWorkspaceId), theme: get(theme), showIcons: get(showParamIcons), scenes: get(scenes) })
+  postToCs({ type: 'state_snapshot', workspaces: get(workspaces), activeWorkspaceId: get(activeWorkspaceId), theme: get(theme), showIcons: get(showParamIcons), scenes: get(scenes), activeSceneId: get(activeSceneId), sceneFormat: SCENE_FORMAT })
 }
 
 // Tells C# a real user change happened, so it marks the .gh modified (GH's
