@@ -2,38 +2,33 @@
 
 Notable user-facing changes, newest first. Internal refactors and pure repo maintenance are left out; see `git log` for the full history. Version numbers are derived automatically from the build (csproj + git hash), so entries are grouped by date instead of a manually-bumped version.
 
-## Unreleased
+## 0.5.0 - 2026-12-21
 
 - **Documentation site:** a guide to capturing, layout, every control, scenes and the viewport tab, with a shortcut list and troubleshooting: https://oz-turk.github.io/slate-ui/. An example file is in `examples/`.
+- **Custom Preview:** Alt+click the eye to isolate a preview, to show it only in the current workspace, or both. Each row has a colour box, and Custom Curve Preview components can be captured too.
+- **Scenes** also save check list selections, Graph Mapper graphs (type and grip positions) and Custom Preview visibility (the eye, Isolate and Show Only in This Workspace). The active scene is saved with the file.
+- **Viewport tab:** F zooms to the focused previews, and zoom extents frames only what that viewport shows. Focus can be turned off per viewport.
+- **Text Panel:** `**bold**` and `*italic*` are shown as such, lines starting with `- ` or `1. ` become a list, and panels you can type in look different from read-only ones.
 - **Redo:** Ctrl+Y or Ctrl+Shift+Z.
-- **Scenes** also save check list selections and Custom Preview visibility (the eye, Isolate and Show Only in This Workspace). The active scene is saved with the file.
-- **Custom Preview:** Isolate and Show Only in This Workspace can be on at the same time. Alt+click on the eye steps through isolate, only here, both.
+- **Point parameters:** Set Points lets you click new points in Rhino as well as pick existing ones.
+- Capturing a Grasshopper group makes one Slate group per group, and the capture hotkey runs once per press.
+- Triggers get a play/pause button.
+- Ctrl+Space maximizes the pane under the pointer.
 - Drag a tab to an edge of its own pane to split the pane.
+- Rows dragged to another pane or workspace drop where the pointer is.
+- Copies of a row update together.
+- Drop-down lists, tooltips and key hints have Slate's own look; menus are darker, popups stay inside the window, and the workspace strip scrolls.
 - Fix a file opening with an empty Slate panel when another file with a Slate panel was already open. Saving at that point wrote the empty panel into the file.
 - Fix undo history carrying over from one open file to another.
 - Fix F5 in the Slate window replacing a file's panel with another open file's layout. F5 and Ctrl+R no longer reload the panel.
 - Fix a file being marked as modified just by switching to another Grasshopper tab.
 - Fix the Slate window closing when a pasted copy of the Slate component was deleted, and reopening at another file's window size.
-
-## 0.5.0-beta.1 - 2026-12-20
-
-**Beta.** A pre-release for testing: in Rhino's Package Manager it only shows with "Include pre-releases" ticked.
-
-- **Custom Preview:** Alt+click the eye to isolate a preview, or to show it only in the current workspace. Each row has a colour box, and Custom Curve Preview components can be captured too.
-- **Viewport tab:** F zooms to the focused previews, and zoom extents frames only what that viewport shows. Focus can be turned off per viewport.
-- **Text Panel:** `**bold**` and `*italic*` are shown as such, lines starting with `- ` or `1. ` become a list, and panels you can type in look different from read-only ones.
-- **Scenes** also save Graph Mapper graphs (type and grip positions).
-- **Point parameters:** Set Points lets you click new points in Rhino as well as pick existing ones.
-- Capturing a Grasshopper group makes one Slate group per group, and the capture hotkey runs once per press.
-- Triggers get a play/pause button.
-- Ctrl+Space maximizes the pane under the pointer.
-- Rows dragged to another pane or workspace drop where the pointer is.
-- Copies of a row update together.
-- Drop-down lists, tooltips and key hints have Slate's own look; menus are darker, popups stay inside the window, and the workspace strip scrolls.
 - Fix the UI freezing when a second file's layout loaded.
 - Fix MD Slider values outside a 0..1 range. Viewports repaint while a slider is dragged.
 - Fix a file reopening with the Slate window maximized after it was saved while the window was minimized.
 - Fix the viewport view changing after Focus when switching workspaces.
+
+Released for testing as 0.5.0-beta.1 on 2026-12-20.
 
 ## 0.4.1 - 2026-11-11 (hotfix)
 

@@ -4,7 +4,7 @@ layout: home
 hero:
   name: Slate
   text: User guide
-  tagline: A control panel for Grasshopper. This guide covers Slate 0.4.1.
+  tagline: A control panel for Grasshopper. This guide covers Slate 0.5.0.
   actions:
     - theme: brand
       text: Get started
