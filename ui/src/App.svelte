@@ -848,7 +848,13 @@
     }
 
     if (msg.type === 'reset') {
-      resetToDefault()
+      // Sent when the window moves to a document with no saved panel (a new
+      // file), and by the component's Reset input. Like restore_state it is
+      // not a user edit in the panel: the steps recorded so far belong to the
+      // document that was showing (Ctrl+Z in a new file brought back the
+      // previous file's panel), and it must not flag a file as modified.
+      clearHistory()
+      suppressDuring(() => resetToDefault())
       scenes.set([]); activeSceneId.set(null)
       postStateSnapshot()
     }
