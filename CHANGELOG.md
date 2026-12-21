@@ -4,6 +4,17 @@ Notable user-facing changes, newest first. Internal refactors and pure repo main
 
 ## Unreleased
 
+- **Documentation site:** a guide to capturing, layout, every control, scenes and the viewport tab, with a shortcut list and troubleshooting: https://oz-turk.github.io/slate-ui/. An example file is in `examples/`.
+- **Redo:** Ctrl+Y or Ctrl+Shift+Z.
+- **Scenes** also save check list selections and Custom Preview visibility (the eye, Isolate and Show Only in This Workspace). The active scene is saved with the file.
+- **Custom Preview:** Isolate and Show Only in This Workspace can be on at the same time. Alt+click on the eye steps through isolate, only here, both.
+- Drag a tab to an edge of its own pane to split the pane.
+- Fix a file opening with an empty Slate panel when another file with a Slate panel was already open. Saving at that point wrote the empty panel into the file.
+- Fix undo history carrying over from one open file to another.
+- Fix F5 in the Slate window replacing a file's panel with another open file's layout. F5 and Ctrl+R no longer reload the panel.
+- Fix a file being marked as modified just by switching to another Grasshopper tab.
+- Fix the Slate window closing when a pasted copy of the Slate component was deleted, and reopening at another file's window size.
+
 ## 0.5.0-beta.1 - 2026-12-20
 
 **Beta.** A pre-release for testing: in Rhino's Package Manager it only shows with "Include pre-releases" ticked.

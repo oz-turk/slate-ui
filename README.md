@@ -4,6 +4,8 @@
 
 A modern parametric control panel for Grasshopper, an alternative to Human UI, built as a WebView2/Svelte interface instead of native WinForms.
 
+**Documentation:** <https://oz-turk.github.io/slate-ui/>. An example file is in [`examples/`](examples/).
+
 > **Status:** early, actively developed. Expect rough edges. Feedback and bug reports welcome.
 
 ## Why Slate
