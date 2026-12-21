@@ -127,6 +127,17 @@ public class SlatePanel : GH_Component
         // was just correctly shown for a DIFFERENT document.
         if (SlateWindow.HostDocument != document) { base.RemovedFromDocument(document); return; }
 
+        // Another Slate panel is still in this document (this one was a
+        // pasted or duplicated copy): the window stays, handed to that panel.
+        // Hiding here left the file with a panel on the canvas and no window.
+        var remaining = document.Objects.OfType<SlatePanel>().FirstOrDefault(p => p != this);
+        if (remaining != null)
+        {
+            if (SlateWindow.HostComponent == this) SlateWindow.HostComponent = remaining;
+            base.RemovedFromDocument(document);
+            return;
+        }
+
         // Deferred (not an immediate Hide()) — see SlateWindow.DeferHide's own
         // comment: lets a same-stack OnActiveDocumentChanged (switching back
         // to another open tab) claim the window first, so a closed tab's

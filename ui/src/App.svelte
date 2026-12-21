@@ -295,6 +295,10 @@
       // pressing a focused button or typing a space.
       if ((e.ctrlKey || e.metaKey) && e.code === 'Space') { e.preventDefault(); return }
 
+      // F5 / Ctrl+R would reload the page: nothing to gain (the host restores
+      // the same panel) and the undo history is lost.
+      if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r')) { e.preventDefault(); return }
+
       // Ctrl+S saves the .gh even from inside a text field; blurring first
       // commits the field's edit so it is part of what gets saved.
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {

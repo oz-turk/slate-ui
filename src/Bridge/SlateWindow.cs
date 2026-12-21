@@ -1520,9 +1520,23 @@ public partial class SlateWindow : Form
         if (HostDocument == e.Document) GetOrCreate().Text = TitleFor(e.Document);
     }
 
+    // The document whose deferred RestoreState (see SyncToDocument) hasn't run
+    // yet. Until it does, the WebView still shows the PREVIOUS document's
+    // panel, so a state_snapshot arriving in that gap describes the previous
+    // document, not HostDocument — and WebView2 can deliver one ahead of the
+    // BeginInvoke'd restore. Accepting it overwrote the new file's seeded
+    // ui_state with the old file's, and the restore then found none of those
+    // controls in the new file: it opened with an empty panel, and saving at
+    // that point wrote the empty panel into the file. Confirmed live,
+    // 2026-12-21 (second Slate file opened while another was showing). Only
+    // this gap is guarded: anything captured in it lands in a DOM the restore
+    // is about to replace anyway.
+    private static Grasshopper.Kernel.GH_Document? _pendingRestoreDoc;
+
     public static void SyncToDocument(Grasshopper.Kernel.GH_Document doc, bool deferIfRestoring = false)
     {
         if (doc == HostDocument) return;
+        _pendingRestoreDoc = null;
         HostDocument = doc;
         if (_titleHookedDocs.Add(doc)) doc.FilePathChanged += OnDocumentFilePathChanged;
         GetOrCreate().Text = TitleFor(doc);
@@ -1554,6 +1568,7 @@ public partial class SlateWindow : Form
 
         void DoSync()
         {
+            if (_pendingRestoreDoc == doc) _pendingRestoreDoc = null;
             // Superseded by a later switch before this ran — leave the
             // window to whatever that one set up instead of clobbering it.
             if (HostDocument != doc)
@@ -1577,6 +1592,7 @@ public partial class SlateWindow : Form
         {
             var win = GetOrCreate();
             _ = win.Handle; // force handle creation so BeginInvoke below always works, even on this session's very first sync
+            _pendingRestoreDoc = doc;
             win.BeginInvoke((Action)DoSync);
         }
         else
@@ -2554,9 +2570,16 @@ public partial class SlateWindow : Form
         win.BeginInvoke((Action)(() =>
         {
             _logFlushScheduled = false;
-            var doc = HostDocument;
+            // The panel of the document on screen, and that panel's own
+            // document: HostComponent is whichever panel was added last, so
+            // with two files open it can sit in the OTHER file. Expiring it
+            // there while saving/restoring IsModified here marked that other
+            // file as modified on every tab switch (confirmed live,
+            // 2026-12-21).
+            var comp = HostDocument?.Objects.OfType<Slate.Components.SlatePanel>().FirstOrDefault() ?? HostComponent;
+            var doc = comp?.OnPingDocument();
             bool wasModified = doc?.IsModified ?? false;
-            HostComponent?.ExpireSolution(true);
+            comp?.ExpireSolution(true);
             if (doc != null && doc.IsModified != wasModified)
             {
                 _restoringModified = true;
@@ -2618,9 +2641,16 @@ public partial class SlateWindow : Form
         // (brand new document, never saved).
         if (!wasVisible || HostDocument != _lastGeometrySyncedDoc)
         {
-            var size      = PendingWindowSize      ?? (HostDocument != null && _sizeByDoc.TryGetValue(HostDocument, out var sz)     ? sz : DefaultWindowSize);
-            var location  = PendingWindowLocation  ?? (HostDocument != null && _locationByDoc.TryGetValue(HostDocument, out var loc) ? loc : DefaultWindowLocation);
-            var maximized = PendingWindowMaximized ?? (HostDocument != null && _maximizedByDoc.TryGetValue(HostDocument, out var mx) && mx);
+            // The document's own entry first. The Pending* slots hold the
+            // geometry of whichever panel was READ last, and a paste reads
+            // one too: pasting a Slate panel copied from another file left
+            // that file's window size here, and the next show used it for
+            // this document (confirmed live, 2026-12-21). Every read panel
+            // seeds the per-document entries (SeedDocumentGeometry), so the
+            // slots are only a fallback.
+            var size      = HostDocument != null && _sizeByDoc.TryGetValue(HostDocument, out var sz)       ? sz  : PendingWindowSize      ?? DefaultWindowSize;
+            var location  = HostDocument != null && _locationByDoc.TryGetValue(HostDocument, out var loc)   ? loc : PendingWindowLocation  ?? DefaultWindowLocation;
+            var maximized = HostDocument != null && _maximizedByDoc.TryGetValue(HostDocument, out var mx)   ? mx  : PendingWindowMaximized ?? false;
 
             ApplyGeometry(w, size, location, maximized);
             if (HostDocument != null)
@@ -3623,17 +3653,26 @@ public partial class SlateWindow : Form
 
                 case "ui_ready":
                     // Page (re)loaded — restore state if available
-                    if (NeedsFileRestore && PendingFileState is string fs && HostDocument is Grasshopper.Kernel.GH_Document fd)
-                    {
-                        RestoreState(fs, fd);
-                        NeedsFileRestore = false;
-                        PendingFileState = null;
-                    }
-                    else if (!NeedsFileRestore && HostDocument is Grasshopper.Kernel.GH_Document sd
-                             && _uiStateByDoc.TryGetValue(sd, out var ss))
+                    // The document's own entry first. PendingFileState is a
+                    // single slot holding whichever file was READ last, and
+                    // only this handler empties it: with the page already
+                    // loaded when a second file opened, it stayed full, and
+                    // a later page reload (F5) applied that file's panel to
+                    // whatever document was showing, overwriting its saved
+                    // state (confirmed live, 2026-12-21). Every read file
+                    // seeds _uiStateByDoc (SeedDocumentState), so the slot is
+                    // only a fallback now, and is emptied either way.
+                    if (HostDocument is Grasshopper.Kernel.GH_Document sd
+                        && _uiStateByDoc.TryGetValue(sd, out var ss))
                     {
                         RestoreState(ss, sd);
                     }
+                    else if (NeedsFileRestore && PendingFileState is string fs && HostDocument is Grasshopper.Kernel.GH_Document fd)
+                    {
+                        RestoreState(fs, fd);
+                    }
+                    NeedsFileRestore = false;
+                    PendingFileState = null;
                     break;
 
                 // Accent colour changed (or theme changed, which swaps the accent's
@@ -3665,6 +3704,11 @@ public partial class SlateWindow : Form
                     // RestoreState-with-cached-state defers), so every
                     // snapshot that arrives here is trusted for whatever
                     // HostDocument currently is.
+                    if (HostDocument != null && HostDocument == _pendingRestoreDoc)
+                    {
+                        DebugLog($"state_snapshot ignored for doc={HostDocument.DisplayName}: its restore is still pending, the panel on screen is the previous document's.");
+                        break;
+                    }
                     DebugLog($"state_snapshot accepted for doc={HostDocument?.DisplayName ?? "null"}: {SummarizeStateCounts(e.WebMessageAsJson)}.");
                     if (HostDocument != null) _uiStateByDoc[HostDocument] = e.WebMessageAsJson;
                     if (HostDocument != null)
@@ -4664,6 +4708,11 @@ public partial class SlateWindow : Form
 
     public void RestoreState(string stateJson, Grasshopper.Kernel.GH_Document doc)
     {
+        // Any restore for this document ends the snapshot guard, not only the
+        // deferred one that set it: if that one never runs (window recreated
+        // in between), the guard must not stay up and swallow every later
+        // change to this document.
+        if (_pendingRestoreDoc == doc) _pendingRestoreDoc = null;
         try
         {
             var state = JsonNode.Parse(stateJson)!.AsObject();
