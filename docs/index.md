@@ -14,7 +14,7 @@ hero:
       link: /shortcuts
     - theme: alt
       text: Install
-      link: https://github.com/oz-turk/slate-ui#installation
+      link: https://www.food4rhino.com/en/app/slate
 
 features:
   - title: Getting started

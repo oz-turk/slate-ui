@@ -1,6 +1,6 @@
 # Getting started
 
-This page takes you from an empty Slate window to a working panel. It assumes Slate is installed (see [Installation](https://github.com/oz-turk/slate-ui#installation)).
+This page takes you from an empty Slate window to a working panel. It assumes Slate is installed (see [Installation](https://www.food4rhino.com/en/app/slate)).
 
 ## 1. Place the Slate component
 
